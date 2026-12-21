@@ -1,0 +1,14 @@
+{{define "title"}}页面不存在 | {{.Cfg.SiteName}}{{end}}
+
+{{define "content"}}
+<section class="notfound">
+  <div class="wrap">
+    <h1>这个页面不存在</h1>
+    <p>链接可能写错了，或者页面已经移走。</p>
+    <div class="hero-actions">
+      <a class="btn btn-primary" href="/">回到首页</a>
+      <a class="btn btn-plain" href="/support">联系支持</a>
+    </div>
+  </div>
+</section>
+{{end}}

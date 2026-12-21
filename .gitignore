@@ -1,0 +1,6 @@
+/dist/
+/data/
+/.env
+/config.json
+/public/*
+!/public/.gitkeep

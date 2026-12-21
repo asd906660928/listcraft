@@ -1,0 +1,139 @@
+{{define "kind"}}tool{{end}}
+{{define "title"}}Listing 生成：标题、五点描述、产品描述和搜索词 | {{.Cfg.SiteName}}{{end}}
+{{define "desc"}}填写产品信息，生成符合亚马逊规则的标题、五点描述、产品描述和后台搜索词，结果可直接编辑并实时检查。{{end}}
+
+{{define "content"}}
+<div class="wrap">
+  <div class="tool-head">
+    <h1>生成 Listing</h1>
+    <p>填写左侧的产品信息，生成一份完整的 Listing 初稿。结果可以直接修改，每改一个字都会重新检查。</p>
+  </div>
+
+  <div class="tool-grid">
+    <form id="gen-form" novalidate>
+      {{if .AI}}
+      <fieldset class="segmented" role="radiogroup" aria-label="生成方式">
+        <label><input type="radio" name="mode" value="template" checked><span>模板生成</span></label>
+        <label><input type="radio" name="mode" value="ai"><span>AI 生成</span></label>
+      </fieldset>
+      <p class="mode-hint" id="mode-hint">模板生成：请用英文填写，在浏览器里立即生成，适合英语站点。</p>
+      {{else}}
+      <p class="mode-hint">请用英文填写。生成在你的浏览器里完成，内容不会上传。</p>
+      {{end}}
+
+      <fieldset class="group">
+        <legend>站点与品牌</legend>
+        <div class="group-body">
+          <label class="row"><span>站点</span>
+            <select name="marketplace">
+              <option value="US">美国 Amazon.com</option>
+              <option value="CA">加拿大 Amazon.ca</option>
+              <option value="UK">英国 Amazon.co.uk</option>
+              <option value="AU">澳大利亚 Amazon.com.au</option>
+              {{- if .AI}}
+              <option value="DE" data-ai-only>德国 Amazon.de</option>
+              <option value="FR" data-ai-only>法国 Amazon.fr</option>
+              <option value="IT" data-ai-only>意大利 Amazon.it</option>
+              <option value="ES" data-ai-only>西班牙 Amazon.es</option>
+              <option value="MX" data-ai-only>墨西哥 Amazon.com.mx</option>
+              <option value="JP" data-ai-only>日本 Amazon.co.jp</option>
+              {{- end}}
+            </select>
+          </label>
+          <label class="row"><span>品牌</span><input name="brand" autocomplete="off" placeholder="Trailmate" maxlength="80"></label>
+          <label class="row"><span>产品名称</span><input name="product" autocomplete="off" placeholder="Insulated Water Bottle" maxlength="120"></label>
+          <label class="row"><span>类目</span><input name="category" autocomplete="off" placeholder="选填，如 Sports &amp; Outdoors" maxlength="120"></label>
+        </div>
+      </fieldset>
+
+      <fieldset class="group">
+        <legend>关键词</legend>
+        <div class="group-body">
+          <label class="row stack"><span>核心关键词</span>
+            <textarea name="keywords" rows="3" placeholder="insulated water bottle, stainless steel water bottle, 32 oz water bottle"></textarea>
+          </label>
+          <label class="row stack"><span>其他搜索词 <small>同义词、别称，只用于后台搜索词</small></span>
+            <textarea name="synonyms" rows="2" placeholder="thermos flask canteen tumbler"></textarea>
+          </label>
+        </div>
+        <p class="group-foot">最重要的放第一个，用逗号或换行分隔。第一个词会尽量放进标题的前 80 个字符。</p>
+      </fieldset>
+
+      <fieldset class="group">
+        <legend>卖点</legend>
+        <div class="group-body">
+          <label class="row stack"><span>产品卖点 <small id="feat-count">0 条</small></span>
+            <textarea name="features" rows="6" placeholder="Leak-Proof Lid: Silicone-sealed screw cap, no spills in your backpack&#10;Keeps Cold 24 Hours: Double-wall vacuum insulation"></textarea>
+          </label>
+        </div>
+        <p class="group-foot">每行一个卖点，最多用 5 条。写成“卖点短语: 具体说明”，生成的五点会更像样。</p>
+      </fieldset>
+
+      <fieldset class="group">
+        <legend>规格</legend>
+        <div class="group-body">
+          <label class="row"><span>材质</span><input name="material" autocomplete="off" placeholder="18/8 Stainless Steel" maxlength="120"></label>
+          <label class="row"><span>尺寸/容量</span><input name="size" autocomplete="off" placeholder="32 oz" maxlength="120"></label>
+          <label class="row"><span>颜色</span><input name="color" autocomplete="off" placeholder="Forest Green" maxlength="80"></label>
+          <label class="row"><span>件数</span><input name="quantity" inputmode="numeric" autocomplete="off" placeholder="1" maxlength="4"></label>
+        </div>
+      </fieldset>
+
+      <fieldset class="group">
+        <legend>人群与包装</legend>
+        <div class="group-body">
+          <label class="row stack"><span>使用场景与人群</span>
+            <input name="audience" autocomplete="off" placeholder="gym, hiking, office, kids" maxlength="300">
+          </label>
+          <label class="row stack"><span>包装清单</span>
+            <input name="package" autocomplete="off" placeholder="1 x bottle, 1 x spare lid" maxlength="300">
+          </label>
+        </div>
+      </fieldset>
+
+      {{if .AI}}
+      <fieldset class="group" data-ai-only hidden>
+        <legend>交给 AI 的补充信息</legend>
+        <div class="group-body">
+          <label class="row"><span>文案风格</span>
+            <select name="tone">
+              <option value="Professional and trustworthy">专业可信</option>
+              <option value="Warm and lifestyle-oriented">亲和、生活化</option>
+              <option value="Concise and direct">简洁直接</option>
+              <option value="Premium and refined">高端质感</option>
+            </select>
+          </label>
+          <label class="row stack"><span>补充说明</span>
+            <textarea name="extra" rows="3" placeholder="可以用中文写：认证、适用型号、和竞品的区别、需要避开的说法等"></textarea>
+          </label>
+          {{if .AccessCode}}
+          <label class="row"><span>访问码</span><input name="code" autocomplete="off" placeholder="向客服获取" maxlength="64"></label>
+          {{end}}
+        </div>
+      </fieldset>
+      {{end}}
+
+      <div class="form-actions">
+        <button class="btn btn-primary" type="submit" id="gen-submit">生成 Listing</button>
+        <button class="btn btn-plain" type="button" id="gen-sample">填入示例</button>
+        <button class="btn btn-plain" type="button" id="gen-clear">清空</button>
+      </div>
+      <p class="form-error" id="gen-error" role="alert" hidden></p>
+    </form>
+
+    <section aria-label="生成结果">
+      <div class="panel" id="gen-output">
+        <div class="empty" id="gen-empty">
+          <svg viewBox="0 0 56 56" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="8" y="6" width="40" height="44" rx="8"/><path d="M17 19h22M17 27h16M17 35h10" stroke-linecap="round"/></svg>
+          <h2>结果会显示在这里</h2>
+          <p>填写左侧信息后点击“生成 Listing”。没有现成资料？先点“填入示例”看看效果。</p>
+        </div>
+        <div id="gen-editor" hidden></div>
+      </div>
+    </section>
+  </div>
+</div>
+<noscript><p class="wrap">这个工具需要开启 JavaScript 才能使用。</p></noscript>
+{{end}}
+
+{{define "scripts"}}<script type="module" src="{{asset "js/generate.js"}}"></script>{{end}}

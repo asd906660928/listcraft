@@ -1,0 +1,35 @@
+{{define "kind"}}article{{end}}
+{{define "title"}}隐私政策 | {{.Cfg.SiteName}}{{end}}
+{{define "desc"}}{{.Cfg.SiteName}} 如何处理你填写的产品信息和联系方式。{{end}}
+
+{{define "content"}}
+<header class="article-head">
+  <div class="wrap narrow">
+    <h1>隐私政策</h1>
+    <p>我们尽量少收集信息。下面说明哪些内容会离开你的浏览器，以及我们如何处理。</p>
+  </div>
+</header>
+<div class="wrap">
+  <article class="prose legal">
+    <h2>在你浏览器里完成的事</h2>
+    <p>模板生成、Listing 检查和一键修复都在你的浏览器里运行，填写的产品信息和 Listing 内容不会上传到我们的服务器。</p>
+    <p>为了刷新页面后内容不丢失，表单草稿和最近一次结果会保存在你浏览器的本地存储（localStorage）里。它们只存在你的设备上，点页面上的“清空”或清除浏览器数据即可删除。</p>
+
+    {{if .AI}}
+    <h2>使用 AI 生成或改写时</h2>
+    <p>你填写的产品信息或 Listing 内容会发送到本站服务器，再由服务器转发给 Anthropic 的 Claude 接口生成文案。本站不保存这些内容，只在服务器日志中记录调用时间、用量和错误信息，用于控制成本和排查问题。Anthropic 对接口数据的处理方式见其官网公布的隐私政策。</p>
+    <p>为了限制调用频率，服务器会在内存中按 IP 地址临时计数，重启后即清空。</p>
+    {{end}}
+
+    <h2>在线留言</h2>
+    <p>你通过支持页面提交留言时，我们会保存你填写的称呼、邮箱、微信、问题类型和内容，以及提交时间、IP 地址和浏览器标识，用于回复你和防止垃圾信息。这些信息只用于处理你的问题，不会出售或提供给第三方。{{if or .Cfg.Notify.WebhookURL .Cfg.Notify.SMTP.Host}}为了及时回复，新留言会通过消息推送或邮件转发给我们的客服人员。{{end}}</p>
+    <p>如需查询或删除你的留言记录，请发邮件到 {{with .Cfg.Contact.Email}}<a href="mailto:{{.}}">{{.}}</a>{{else}}我们的支持邮箱{{end}}。</p>
+
+    <h2>Cookie 与统计</h2>
+    <p>本站不使用 Cookie，不接入第三方统计、广告或追踪脚本，页面不加载任何外部资源。</p>
+
+    <h2>变更</h2>
+    <p>如果隐私政策有变动，我们会更新本页内容。</p>
+  </article>
+</div>
+{{end}}

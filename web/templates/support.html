@@ -1,0 +1,150 @@
+{{define "kind"}}support{{end}}
+{{define "title"}}支持中心：联系方式、常见问题与在线留言 | {{.Cfg.SiteName}}{{end}}
+{{define "desc"}}{{.Cfg.SiteName}} 支持中心：邮箱、微信等联系方式，常见问题解答，以及在线留言。{{end}}
+
+{{define "content"}}
+<div class="wrap">
+  <div class="tool-head">
+    <h1>支持中心</h1>
+    <p>使用中遇到问题、想要新功能{{if .AccessCode}}、需要 AI 生成访问码{{end}}，或者想谈合作，都可以通过下面的方式找到我们。</p>
+  </div>
+
+  <div class="contact-grid">
+    {{- with .Cfg.Contact.Email}}
+    <div class="contact-card">
+      <h2>邮箱</h2>
+      <div class="value"><a href="mailto:{{.}}">{{.}}</a></div>
+      <p class="hint">适合发截图、文件和详细说明。<button class="copy-inline" type="button" data-copy="{{.}}">复制</button></p>
+    </div>
+    {{- end}}
+    {{- if or .Cfg.Contact.WeChat .Cfg.Contact.WeChatQR}}
+    <div class="contact-card">
+      <h2>微信</h2>
+      {{- with .Cfg.Contact.WeChat}}<div class="value">{{.}}</div>
+      <p class="hint">添加时请备注“Listing”。<button class="copy-inline" type="button" data-copy="{{.}}">复制</button></p>{{end}}
+      {{- with .Cfg.Contact.WeChatQR}}<img class="qr" src="{{.}}" alt="微信二维码" loading="lazy" width="132" height="132">{{end}}
+    </div>
+    {{- end}}
+    {{- if or .Cfg.Contact.QQ .Cfg.Contact.QQGroup}}
+    <div class="contact-card">
+      <h2>QQ</h2>
+      {{- with .Cfg.Contact.QQ}}<div class="value">{{.}}</div>{{end}}
+      {{- with .Cfg.Contact.QQGroup}}<p class="hint">交流群：{{.}} <button class="copy-inline" type="button" data-copy="{{.}}">复制</button></p>{{end}}
+    </div>
+    {{- end}}
+    {{- with .Cfg.Contact.Telegram}}
+    <div class="contact-card">
+      <h2>Telegram</h2>
+      <div class="value"><a href="https://t.me/{{.}}" target="_blank" rel="noopener">@{{.}}</a></div>
+    </div>
+    {{- end}}
+    {{- with .Cfg.Contact.WhatsApp}}
+    <div class="contact-card">
+      <h2>WhatsApp</h2>
+      <div class="value"><a href="https://wa.me/{{digits .}}" target="_blank" rel="noopener">+{{digits .}}</a></div>
+    </div>
+    {{- end}}
+    {{- with .Cfg.Contact.Phone}}
+    <div class="contact-card">
+      <h2>电话</h2>
+      <div class="value"><a href="tel:{{.}}">{{.}}</a></div>
+      <p class="hint">仅限服务时间内接听。</p>
+    </div>
+    {{- end}}
+  </div>
+  <p class="service-line">
+    {{- with .Cfg.Contact.Hours}}<span>服务时间：{{.}}</span>{{end}}
+    {{- with .Cfg.Contact.ResponseTime}}<span>{{.}}</span>{{end}}
+  </p>
+
+  <div class="support-grid">
+    <section id="faq" class="faq" aria-labelledby="faq-title">
+      <h2 id="faq-title">常见问题</h2>
+      <details>
+        <summary>需要注册或付费吗？</summary>
+        <div>
+          <p>模板生成、检查与优化、规则指南都免费，不需要注册。{{if .AI}}AI 生成每个网络每小时可以用 {{.Cfg.AI.PerIPPerHour}} 次{{if .AccessCode}}，需要访问码，可以通过上面的方式联系我们获取{{end}}。{{end}}</p>
+        </div>
+      </details>
+      <details>
+        <summary>我填写的产品信息会被保存吗？</summary>
+        <div>
+          <p>模板生成和检查都在你的浏览器里完成，内容不会上传到服务器。为了刷新页面后不丢失，草稿会保存在你自己浏览器的本地存储里，点“清空”即可删除。</p>
+          {{if .AI}}<p>使用 AI 生成或改写时，内容会经本站服务器发送给 Anthropic 的接口用于生成，本站不保存这些内容。</p>{{end}}
+        </div>
+      </details>
+      <details>
+        <summary>生成的 Listing 可以直接上架吗？</summary>
+        <div>
+          <p>建议先逐条核对。工具能检查格式和用词是否符合公开规则，但无法判断参数是否真实、是否涉及他人商标或专利。上架前请确认每一个数字和说法都有依据。</p>
+        </div>
+      </details>
+      <details>
+        <summary>为什么后台搜索词按字节计算？</summary>
+        <div>
+          <p>亚马逊按 UTF-8 编码后的字节数限制搜索词长度。英文字母、数字和空格各占 1 字节，德语变音字母占 2 字节，中文和日文通常占 3 字节，所以同样 249 字节，能写的日文字数要少得多。</p>
+        </div>
+      </details>
+      <details>
+        <summary>检查结果和卖家后台的提示不一致怎么办？</summary>
+        <div>
+          <p>以卖家后台为准。不同站点和类目的要求不完全相同，平台也会调整规则。欢迎把具体情况留言告诉我们，我们会核实并更新检查规则。</p>
+        </div>
+      </details>
+      <details>
+        <summary>支持哪些站点？</summary>
+        <div>
+          <p>检查工具支持美国、加拿大、英国、澳大利亚、德国、法国、意大利、西班牙、墨西哥和日本站。模板生成适用于英语站点{{if .AI}}，AI 生成可以直接写出以上 10 个站点的当地语言{{end}}。</p>
+        </div>
+      </details>
+      <details>
+        <summary>能批量生成或检查吗？</summary>
+        <div>
+          <p>目前一次处理一条。如果你有批量需求，可以在右侧留言选择“商务合作”，说明大概的数量和用途，我们会评估后回复。</p>
+        </div>
+      </details>
+    </section>
+
+    <section id="contact" aria-labelledby="contact-title">
+      <h2 id="contact-title">在线留言</h2>
+      <div class="sent sent-static" id="sent">
+        <svg viewBox="0 0 52 52" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><circle cx="26" cy="26" r="23"/><path d="M15 27l7 7 15-16" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <h3>留言已发送</h3>
+        <p>我们会通过你留下的邮箱或微信回复。{{.Cfg.Contact.ResponseTime}}</p>
+      </div>
+      <form id="contact-form" method="post" action="/api/contact">
+        <div class="group">
+          <div class="group-body">
+            <label class="row"><span>称呼</span><input name="name" required maxlength="40" autocomplete="name" placeholder="怎么称呼你"></label>
+            <label class="row"><span>邮箱</span><input name="email" type="email" maxlength="120" autocomplete="email" placeholder="name@example.com"></label>
+            <label class="row"><span>微信</span><input name="wechat" maxlength="60" autocomplete="off" placeholder="选填"></label>
+            <label class="row"><span>问题类型</span>
+              <select name="topic">
+                <option>使用问题</option>
+                <option>功能建议</option>
+                {{if .AI}}<option>AI 生成额度</option>{{end}}
+                <option>商务合作</option>
+                <option>其他</option>
+              </select>
+            </label>
+            <label class="row stack"><span>内容 <small class="num" id="msg-count">0 / 3000</small></span>
+              <textarea name="message" rows="6" required minlength="10" maxlength="3000" placeholder="请描述遇到的问题或你的需求。如果和某条 Listing 有关，可以把标题贴上来。"></textarea>
+            </label>
+          </div>
+          <p class="group-foot">邮箱和微信至少填一项，我们会通过它回复你。</p>
+        </div>
+        <div class="hp" aria-hidden="true">
+          <label>网站<input name="website" tabindex="-1" autocomplete="off"></label>
+        </div>
+        <input type="hidden" name="ts" value="">
+        <div class="form-actions">
+          <button class="btn btn-primary" type="submit" id="contact-submit">发送留言</button>
+        </div>
+        <p class="form-error" id="contact-error" role="alert" hidden></p>
+      </form>
+    </section>
+  </div>
+</div>
+{{end}}
+
+{{define "scripts"}}<script type="module" src="{{asset "js/support.js"}}"></script>{{end}}

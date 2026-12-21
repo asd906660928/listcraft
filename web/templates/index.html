@@ -1,0 +1,140 @@
+{{define "title"}}{{.Cfg.SiteName}}：{{.Cfg.SiteTagline}}{{end}}
+
+{{define "content"}}
+<section class="hero">
+  <div class="wrap">
+    <h1><span class="nowrap">亚马逊 Listing，</span><span class="nowrap">一次写对。</span></h1>
+    <p class="lede">填写产品信息，生成标题、五点描述、产品描述和后台搜索词；粘贴已有的 Listing，按亚马逊的字数和用词规则逐条检查，告诉你哪里要改、怎么改。</p>
+    <div class="hero-actions">
+      <a class="btn btn-primary" href="/generate">生成 Listing</a>
+      <a class="btn btn-plain" href="/optimize">检查已有的 Listing</a>
+    </div>
+  </div>
+</section>
+
+<section class="wrap" aria-labelledby="ruler-title">
+  <div class="ruler-panel">
+    <div>
+      <label for="ruler-input" id="ruler-title">改一改这个标题，看看哪里不合规</label>
+      <textarea id="ruler-input" class="ruler-input" rows="3" spellcheck="false">Trailmate Insulated Water Bottle 32 oz, BEST Stainless Steel Water Bottle with Leak-Proof Lid, Keeps Drinks Cold 24 Hours, Sports Water Bottle for Gym Hiking Camping!</textarea>
+      <div class="ruler" aria-hidden="true">
+        <div class="ruler-track"><div class="ruler-fill" id="ruler-fill"></div></div>
+        <div class="ruler-mark m80"><span><b>80</b> 手机端可见</span></div>
+        <div class="ruler-mark m200"><span><b>200</b> 上限</span></div>
+      </div>
+      <p class="ruler-count num" id="ruler-count"></p>
+      <div class="preview-serp">
+        手机搜索结果里，买家大多只看到这一段：
+        <span class="phone"><span id="ruler-preview"></span></span>
+      </div>
+    </div>
+    <div class="ruler-side" aria-live="polite">
+      <h2>标题得分</h2>
+      <div class="ruler-score num" id="ruler-score">–</div>
+      <div class="ruler-grade" id="ruler-grade"></div>
+      <ul class="checks" id="ruler-checks"></ul>
+      <p class="ruler-note">检查在你的浏览器里完成，内容不会上传。</p>
+    </div>
+  </div>
+</section>
+
+<section class="section">
+  <div class="wrap">
+    <div class="section-head">
+      <h2>从产品信息到可以上架的文案</h2>
+      <p>生成初稿、逐条检查、对照规则修改。{{if .AI}}模板生成和检查免费不限次，无需注册。{{else}}全部免费，无需注册。{{end}}</p>
+    </div>
+    <div class="tiles">
+      <article class="tile tile-main">
+        <h3>Listing 生成</h3>
+        <p>填写品牌、核心关键词、卖点和规格，一次得到标题、五点描述、产品描述和后台搜索词。{{if .AI}}可以直接用中文填写，由 AI 写成目标站点的语言。{{else}}结果可以直接在页面上修改，边改边检查。{{end}}</p>
+        <div class="mock" aria-hidden="true">
+          <div class="mock-row"><span>标题</span><span class="num">181 / 200</span><small>主关键词在前 80 字符内</small><small class="ok">符合</small></div>
+          <div class="mock-row"><span>五点描述</span><span class="num">5 条</span><small>每条 150–250 字符，开头是卖点短语</small><small class="ok">符合</small></div>
+          <div class="mock-row"><span>产品描述</span><span class="num">1,240 / 2,000</span><small>纯文本，无联系方式</small><small class="ok">符合</small></div>
+          <div class="mock-row"><span>后台搜索词</span><span class="num">236 / 249 字节</span><small>不重复，不含标题里已有的词</small><small class="ok">符合</small></div>
+        </div>
+        <div class="links"><a class="btn btn-primary" href="/generate">开始生成</a></div>
+      </article>
+      <article class="tile">
+        <h3>检查与优化</h3>
+        <p>粘贴现有 Listing，标出超长、重复词、禁用字符、促销用语和功效宣称。大部分问题可以一键修复{{if .AI}}，也可以交给 AI 整体改写{{end}}。</p>
+        <div class="links"><a href="/optimize">检查 Listing</a></div>
+      </article>
+      <article class="tile">
+        <h3>规则指南</h3>
+        <p>标题、五点、描述、搜索词和主图的要求整理在一页里，写的时候随手对照。</p>
+        <div class="links"><a href="/guide">查看规则</a></div>
+      </article>
+    </div>
+  </div>
+</section>
+
+<section class="section-tight">
+  <div class="wrap narrow">
+    <div class="section-head">
+      <h2>会检查哪些内容</h2>
+      <p>依据亚马逊公开的详情页规范整理。平台规则会调整，最终以卖家后台的提示为准。</p>
+    </div>
+    <table class="spec-table">
+      <thead><tr><th scope="col">字段</th><th scope="col">长度</th><th scope="col">检查项</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">标题</th><td class="limit"><strong>200</strong> 字符以内</td><td>禁用字符 ! $ ? _ { } ^ ¬ ¦；同一个词最多出现 2 次；不含促销和主观用语；主关键词放在前 80 个字符</td></tr>
+        <tr><th scope="row">五点描述</th><td class="limit"><strong>5</strong> 条，每条 <strong>255</strong> 字符以内</td><td>不含表情和装饰符号；不写联系方式、价格和物流承诺；大写字母开头，结尾不加句号</td></tr>
+        <tr><th scope="row">产品描述</th><td class="limit"><strong>2,000</strong> 字符以内</td><td>不用 HTML 标签；不写联系方式；避免医疗功效和抗菌、驱虫类宣称</td></tr>
+        <tr><th scope="row">后台搜索词</th><td class="limit"><strong>249</strong> 字节以内</td><td>空格分隔、不重复；不填品牌、ASIN 和标题里已有的词；不用主观和临时性词语</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+{{if .AI}}
+<section class="section">
+  <div class="wrap">
+    <div class="section-head">
+      <h2>两种生成方式</h2>
+      <p>先用模板快速出稿，或者把中文资料交给 AI 从头写。两种结果都会经过同一套检查。</p>
+    </div>
+    <div class="compare">
+      <div class="compare-col">
+        <h3>模板生成</h3>
+        <p class="sub">免费，立即出结果</p>
+        <dl>
+          <dt>填写语言</dt><dd>英文</dd>
+          <dt>适用站点</dt><dd>美国、英国、加拿大、澳洲等英语站点</dd>
+          <dt>速度</dt><dd>即时</dd>
+          <dt>次数</dt><dd>不限</dd>
+          <dt>在哪里运行</dt><dd>你的浏览器，内容不上传</dd>
+        </dl>
+      </div>
+      <div class="compare-col">
+        <h3>AI 生成</h3>
+        <p class="sub">由 Claude 撰写，适合从中文资料起稿</p>
+        <dl>
+          <dt>填写语言</dt><dd>中文或英文</dd>
+          <dt>适用站点</dt><dd>美、加、英、澳、德、法、意、西、墨、日 10 个站点，自动使用当地语言</dd>
+          <dt>速度</dt><dd>通常 20–60 秒</dd>
+          <dt>次数</dt><dd>每小时 {{.Cfg.AI.PerIPPerHour}} 次{{if .AccessCode}}，需要访问码{{end}}</dd>
+          <dt>在哪里运行</dt><dd>本站服务器调用 Anthropic API</dd>
+        </dl>
+      </div>
+    </div>
+  </div>
+</section>
+{{end}}
+
+<section class="band">
+  <div class="wrap">
+    <h2>有问题，直接问我们</h2>
+    <p>{{.Cfg.Contact.ResponseTime}}</p>
+    <div class="contact-inline">
+      {{- with .Cfg.Contact.Email}}<div><span>邮箱</span> <a href="mailto:{{.}}">{{.}}</a></div>{{end}}
+      {{- with .Cfg.Contact.WeChat}}<div><span>微信</span> {{.}}</div>{{end}}
+      {{- with .Cfg.Contact.QQ}}<div><span>QQ</span> {{.}}</div>{{end}}
+    </div>
+    <a class="btn btn-secondary" href="/support">前往支持中心</a>
+  </div>
+</section>
+{{end}}
+
+{{define "scripts"}}<script type="module" src="{{asset "js/home.js"}}"></script>{{end}}

@@ -1,0 +1,68 @@
+{{define "kind"}}tool{{end}}
+{{define "title"}}Listing 检查与优化：字数、重复词、违禁词一次查清 | {{.Cfg.SiteName}}{{end}}
+{{define "desc"}}粘贴亚马逊 Listing，检查标题字数、禁用字符、重复词、促销用语、功效宣称和后台搜索词字节数，并一键修复。{{end}}
+
+{{define "content"}}
+<div class="wrap">
+  <div class="tool-head">
+    <h1>检查与优化 Listing</h1>
+    <p>把现有的标题、五点、描述和后台搜索词粘贴进来，问题会实时标出。带“修复”的问题可以一键改好。</p>
+  </div>
+
+  <div class="tool-grid single">
+    <section aria-label="Listing 内容与检查结果">
+      <div class="panel" id="opt-editor"></div>
+    </section>
+
+    <aside class="sticky">
+      <form id="opt-form" novalidate>
+        <fieldset class="group">
+          <legend>检查设置</legend>
+          <div class="group-body">
+            <label class="row"><span>站点</span>
+              <select name="marketplace">
+                <option value="US">美国</option>
+                <option value="CA">加拿大</option>
+                <option value="UK">英国</option>
+                <option value="AU">澳大利亚</option>
+                <option value="DE">德国</option>
+                <option value="FR">法国</option>
+                <option value="IT">意大利</option>
+                <option value="ES">西班牙</option>
+                <option value="MX">墨西哥</option>
+                <option value="JP">日本</option>
+              </select>
+            </label>
+            <label class="row"><span>品牌</span><input name="brand" autocomplete="off" placeholder="选填" maxlength="80"></label>
+            <label class="row stack"><span>目标关键词 <small>选填</small></span>
+              <textarea name="keywords" rows="3" placeholder="insulated water bottle, 32 oz water bottle"></textarea>
+            </label>
+            {{if .AccessCode}}
+            <label class="row"><span>访问码</span><input name="code" autocomplete="off" placeholder="AI 改写需要" maxlength="64"></label>
+            {{end}}
+          </div>
+          <p class="group-foot">填了品牌和关键词，会多检查品牌位置、关键词覆盖和搜索词里的品牌词。</p>
+        </fieldset>
+        <div class="form-actions">
+          {{if .AI}}<button class="btn btn-primary" type="button" id="opt-ai">交给 AI 改写</button>{{end}}
+          <button class="btn btn-plain" type="button" id="opt-sample">填入示例</button>
+          <button class="btn btn-plain" type="button" id="opt-clear">清空</button>
+        </div>
+        <p class="form-error" id="opt-error" role="alert" hidden></p>
+      </form>
+
+      <div class="side-card side-gap">
+        <h2>怎么看结果</h2>
+        <ul>
+          <li><b>必须修改</b>：违反平台规则，可能导致审核不通过或商品被隐藏。</li>
+          <li><b>建议修改</b>：不一定违规，但会影响转化或搜索表现。</li>
+          <li><b>提示</b>：写法上的小改进。</li>
+        </ul>
+      </div>
+    </aside>
+  </div>
+</div>
+<noscript><p class="wrap">这个工具需要开启 JavaScript 才能使用。</p></noscript>
+{{end}}
+
+{{define "scripts"}}<script type="module" src="{{asset "js/optimize.js"}}"></script>{{end}}

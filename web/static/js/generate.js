@@ -1,0 +1,179 @@
+import { $, $$, debounce, fillForm, postJSON, readForm, showError, store, toast } from './core.js';
+import { ENGLISH_MARKETS } from './rules.js';
+import { generateLocal, SAMPLE } from './template-engine.js';
+import { ListingEditor } from './editor.js';
+
+const FORM_KEY = 'lc:gen-form';
+const RESULT_KEY = 'lc:gen-result';
+const CJK = /[\u3400-\u9fff]/;
+const AI_ON = document.body.dataset.ai === '1';
+
+const form = $('#gen-form');
+const errorEl = $('#gen-error');
+const submit = $('#gen-submit');
+const empty = $('#gen-empty');
+const editorRoot = $('#gen-editor');
+const hint = $('#mode-hint');
+const featCount = $('#feat-count');
+
+const mode = () => (AI_ON ? readForm(form).mode || 'template' : 'template');
+
+const editor = new ListingEditor(editorRoot, {
+  getContext: () => {
+    const f = readForm(form);
+    return { marketplace: f.marketplace, brand: f.brand, keywords: f.keywords };
+  },
+  onChange: (l) => store.set(RESULT_KEY, { ...l, notes: store.get(RESULT_KEY, {}).notes || [] }),
+  actions: [
+    {
+      label: '在检查工具中打开',
+      onClick: () => {
+        const f = readForm(form);
+        store.set('lc:opt-listing', editor.get());
+        store.set('lc:opt-form', { marketplace: f.marketplace, brand: f.brand, keywords: f.keywords });
+        location.href = '/optimize';
+      },
+    },
+  ],
+});
+
+function showResult(listing, { scroll = true } = {}) {
+  empty.hidden = true;
+  editorRoot.hidden = false;
+  editor.set(listing);
+  store.set(RESULT_KEY, listing);
+  if (scroll && window.matchMedia('(max-width: 980px)').matches) {
+    editorRoot.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+}
+
+// ---------- 生成方式切换 ----------
+
+function applyMode() {
+  const ai = mode() === 'ai';
+  $$('[data-ai-only]', form).forEach((node) => {
+    if (node.tagName === 'OPTION') {
+      node.disabled = !ai;
+    } else {
+      node.hidden = !ai;
+    }
+  });
+  const market = form.elements.marketplace;
+  if (!ai && !ENGLISH_MARKETS.has(market.value)) market.value = 'US';
+  if (hint) {
+    hint.textContent = ai
+      ? 'AI 生成：可以用中文填写，按所选站点的语言输出，通常需要 20–60 秒。'
+      : '模板生成：请用英文填写，在浏览器里立即生成，适合英语站点。';
+  }
+  submit.textContent = ai ? '用 AI 生成' : '生成 Listing';
+}
+
+function countFeatures() {
+  const n = (form.elements.features.value || '').split('\n').filter((l) => l.trim()).length;
+  featCount.textContent = `${n} 条`;
+}
+
+// ---------- 草稿 ----------
+
+const saveDraft = debounce(() => store.set(FORM_KEY, readForm(form)), 300);
+form.addEventListener('input', () => {
+  saveDraft();
+  countFeatures();
+  showError(errorEl, '');
+  $$('.row.invalid', form).forEach((r) => r.classList.remove('invalid'));
+});
+form.addEventListener('change', (e) => {
+  if (e.target.name === 'mode') applyMode();
+  saveDraft();
+});
+
+const draft = store.get(FORM_KEY);
+if (draft) fillForm(form, draft);
+applyMode();
+countFeatures();
+const last = store.get(RESULT_KEY);
+if (last && (last.title || (last.bullets || []).some(Boolean))) showResult(last, { scroll: false });
+
+$('#gen-sample').addEventListener('click', () => {
+  fillForm(form, SAMPLE);
+  countFeatures();
+  saveDraft();
+  toast('已填入示例，点“生成 Listing”看看结果');
+});
+
+$('#gen-clear').addEventListener('click', () => {
+  const keepMode = mode();
+  form.reset();
+  if (AI_ON) fillForm(form, { mode: keepMode });
+  applyMode();
+  countFeatures();
+  store.del(FORM_KEY);
+  showError(errorEl, '');
+  toast('表单已清空');
+});
+
+// ---------- 生成 ----------
+
+function invalid(name, msg) {
+  const input = form.elements[name];
+  input?.closest('.row')?.classList.add('invalid');
+  input?.focus();
+  showError(errorEl, msg);
+}
+
+let busy = false;
+
+form.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (busy) return;
+  const data = readForm(form);
+  showError(errorEl, '');
+
+  if (!data.product.trim() && !data.features.trim()) {
+    invalid('product', '请至少填写产品名称或产品卖点。');
+    return;
+  }
+
+  if (mode() === 'template') {
+    const text = [data.brand, data.product, data.keywords, data.features, data.material, data.size, data.color, data.audience, data.package, data.synonyms].join(' ');
+    if (CJK.test(text)) {
+      invalid('features', AI_ON
+        ? '模板生成不会翻译中文。请改用英文填写，或切换到“AI 生成”。'
+        : '模板生成不会翻译中文，请用英文填写产品信息。');
+      return;
+    }
+    showResult(generateLocal(data));
+    toast('已生成，可以直接在右侧修改');
+    return;
+  }
+
+  // AI 生成
+  busy = true;
+  submit.disabled = true;
+  const started = Date.now();
+  const label = submit.textContent;
+  const tick = setInterval(() => {
+    submit.textContent = `正在生成 ${Math.round((Date.now() - started) / 1000)} 秒`;
+  }, 1000);
+  submit.textContent = '正在生成…';
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 180000);
+  try {
+    const { ok, data: res } = await postJSON('/api/ai', { ...data, mode: 'generate' }, { signal: ctrl.signal });
+    if (!ok) {
+      if (res.field === 'code') invalid('code', res.error);
+      else showError(errorEl, res.error || '生成失败，请稍后再试。');
+      return;
+    }
+    showResult(res.listing);
+    toast('AI 已生成，可以直接在右侧修改');
+  } catch {
+    showError(errorEl, '等待时间过长，已停止。请稍后再试，或减少输入内容。');
+  } finally {
+    clearTimeout(timer);
+    clearInterval(tick);
+    busy = false;
+    submit.disabled = false;
+    submit.textContent = label;
+  }
+});

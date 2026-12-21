@@ -1,0 +1,40 @@
+[Unit]
+Description=Listcraft - Amazon listing generator and checker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=listcraft
+Group=listcraft
+WorkingDirectory=/opt/listcraft
+EnvironmentFile=-/opt/listcraft/.env
+# Go 运行时软上限：超过后更积极地回收内存
+Environment=GOMEMLIMIT=64MiB
+ExecStart=/opt/listcraft/listcraft -config /opt/listcraft/config.json
+Restart=on-failure
+RestartSec=3
+
+# 资源上限：即使出现异常也不会挤占整台服务器
+MemoryMax=160M
+TasksMax=128
+LimitNOFILE=8192
+
+# 安全加固
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+ReadWritePaths=/opt/listcraft/data
+
+# 不用 Nginx、让程序直接监听 80 端口时，取消下一行的注释，并把 config.json 的 listen 改成 ":80"
+#AmbientCapabilities=CAP_NET_BIND_SERVICE
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,107 @@
+{{define "kind"}}article{{end}}
+{{define "title"}}亚马逊 Listing 规则指南：标题、五点、描述、搜索词与主图 | {{.Cfg.SiteName}}{{end}}
+{{define "desc"}}亚马逊标题 200 字符、禁用字符、五点描述写法、产品描述 2000 字符、后台搜索词 249 字节、主图白底等规则整理。{{end}}
+
+{{define "content"}}
+<header class="article-head">
+  <div class="wrap narrow">
+    <h1>Listing 规则指南</h1>
+    <p>写 Listing 时最常用到的规则，整理在一页里。每一条都对应检查工具里的一项检查。</p>
+  </div>
+</header>
+
+<div class="wrap article-layout">
+  <nav class="toc" aria-label="本页目录">
+    <ol class="sticky">
+      <li><a href="#title">标题</a></li>
+      <li><a href="#bullets">五点描述</a></li>
+      <li><a href="#description">产品描述</a></li>
+      <li><a href="#search-terms">后台搜索词</a></li>
+      <li><a href="#images">主图与副图</a></li>
+      <li><a href="#claims">容易被拒的说法</a></li>
+      <li><a href="#workflow">推荐的写作顺序</a></li>
+    </ol>
+  </nav>
+
+  <article class="prose">
+    <h2 id="title">标题</h2>
+    <p>标题决定商品能不能被搜到，也决定买家在搜索结果里会不会点进来。亚马逊现行的标题规范要求：</p>
+    <ul>
+      <li>不超过 <strong>200 个字符</strong>（含空格）。部分类目的上限更短，以卖家后台为准。</li>
+      <li>不使用这些字符：<code>! $ ? _ { } ^ ¬ ¦</code>，除非它们是品牌名的一部分。</li>
+      <li>同一个词最多出现 <strong>2 次</strong>。介词、冠词和连词（如 for、the、and）不受限制。</li>
+      <li>不写促销和主观用语，比如 free shipping、best seller、100% quality guaranteed。</li>
+    </ul>
+    <h3>写法建议</h3>
+    <ul>
+      <li>按“品牌 + 核心词 + 关键属性 + 适用场景”的顺序写。关键属性指材质、尺寸、容量、数量、颜色这类买家用来筛选的信息。</li>
+      <li>手机端搜索结果通常只显示前 70–80 个字符，最重要的词放在最前面。</li>
+      <li>每个词首字母大写，介词、冠词、连词除外；不要整词大写，标准缩写（USB、LED）除外。</li>
+      <li>数量用阿拉伯数字：写 2 Pack，不写 Two Pack。</li>
+    </ul>
+    <div class="example"><b>示例</b>Trailmate Insulated Water Bottle, 32 oz 18/8 Stainless Steel, Leak-Proof Lid, Keeps Drinks Cold for 24 Hours, Wide Mouth Sports Water Bottle for Gym, Hiking and Office, Forest Green</div>
+
+    <h2 id="bullets">五点描述</h2>
+    <p>五点描述（Bullet Points）是买家进入详情页后最先读的文字。多数类目可以填写 5 条，部分类目允许更多。</p>
+    <ul>
+      <li>每条讲一个卖点。开头用一个简短的卖点短语加冒号，后面给出具体事实，例如 <code>Leak-Proof Lid: ...</code>。</li>
+      <li>单条字段上限一般为 500 字符，但建议控制在 <strong>150–255 字符</strong>，太长会被折叠，也不容易读完。</li>
+      <li>以大写字母开头，写成短语即可，结尾不加句号。</li>
+      <li>先说买家得到什么，再用参数证明它，比如“冷饮保冷 24 小时”后面跟“双层真空不锈钢”。</li>
+    </ul>
+    <h3>不要写进五点的内容</h3>
+    <ul>
+      <li>表情和装饰符号，如 ★ ✔ 【】 ™ ® © € … † ‡ ¢ £ ¥ ±。</li>
+      <li>联系方式、网址、价格、折扣、物流时效和店铺信息。</li>
+      <li>没有依据的绝对化说法，以及退款、终身质保这类承诺。</li>
+    </ul>
+
+    <h2 id="description">产品描述</h2>
+    <ul>
+      <li>上限 <strong>2,000 个字符</strong>。</li>
+      <li>用来补充五点没写完的信息：使用场景、细节、保养方法、包装内容。</li>
+      <li>多数站点已不再渲染 HTML 标签，写纯文本即可；部分站点会合并换行。</li>
+      <li>完成品牌备案并发布 A+ 页面后，页面上通常会用 A+ 内容代替产品描述显示。描述仍然建议认真填写。</li>
+    </ul>
+
+    <h2 id="search-terms">后台搜索词</h2>
+    <p>后台搜索词（Search Terms）不展示给买家，但会被搜索收录，用来放标题和五点里写不下的词。</p>
+    <ul>
+      <li>美国站等多数站点要求<strong>少于 250 字节</strong>，按 249 字节以内来写最稳妥。超出时，整段搜索词可能都不被收录。</li>
+      <li>字节按 UTF-8 计算：英文字母、数字和空格各占 1 字节，德语变音字母占 2 字节，中文和日文通常占 3 字节。</li>
+      <li>词与词之间用空格分隔，不需要逗号等标点；大小写不影响搜索。</li>
+      <li>同一个词写一次就够了，标题里已经有的词也不必重复。</li>
+      <li>适合放：同义词、别称、其他语言或地区的叫法、使用场景、适用人群。</li>
+      <li>不能放：自己或他人的品牌名、ASIN、best / cheapest 这类主观词、new / on sale 这类临时性词语，以及冒犯性词语。</li>
+    </ul>
+    <div class="example"><b>示例</b>thermos flask canteen tumbler hydro jug gym hiking camping office school gift men women kids</div>
+
+    <h2 id="images">主图与副图</h2>
+    <ul>
+      <li>主图使用纯白背景（RGB 255, 255, 255），商品占画面约 85%。</li>
+      <li>主图不加文字、Logo、水印、边框和拼图，只展示实际售卖的商品，不放不包含在包装里的配件。</li>
+      <li>最长边至少 1000 像素，买家才能放大查看；建议 1600 像素以上。格式优先用 JPEG，也支持 PNG、TIFF 和非动态 GIF。</li>
+      <li>副图可以展示使用场景、尺寸标注、细节特写、包装清单和对比图。</li>
+    </ul>
+
+    <h2 id="claims">容易被拒的说法</h2>
+    <h3>抗菌、驱虫类宣称</h3>
+    <p>在美国站，商品如果声称能杀灭、抑制或驱除细菌、病毒、霉菌、昆虫，会被视为杀虫剂宣称，通常需要 EPA 注册或符合豁免条件。常见的词有 antibacterial、antimicrobial、antiviral、mold resistant、kills germs、repels mosquitoes。没有资质时，把这些词换成对材质或结构的客观描述。</p>
+    <h3>医疗功效宣称</h3>
+    <p>cure、treat、prevent disease、anti-inflammatory、pain relief、FDA approved 这类说法，会让普通商品被当作医疗产品审核。除非有对应资质，否则不要使用。</p>
+    <h3>促销和比较用语</h3>
+    <p>best seller、#1、top rated、free shipping、sale、cheapest，以及直接点名竞品的比较，都不应出现在详情页文案里。</p>
+
+    <h2 id="workflow">推荐的写作顺序</h2>
+    <ol>
+      <li>先找关键词：用前台搜索框的联想词、广告搜索词报告和竞品标题，整理出 3–5 个核心词和一批长尾词。</li>
+      <li>写标题：核心词放进前 80 个字符，再补充关键属性和场景。</li>
+      <li>写五点：每条一个卖点，把剩下的重要关键词自然地写进去。</li>
+      <li>填后台搜索词：放标题和五点里没有的同义词和长尾词，控制在 249 字节以内。</li>
+      <li>检查：把整条 Listing 粘贴到<a href="/optimize">检查工具</a>，修完“必须修改”的问题再上架。</li>
+    </ol>
+
+    <p class="callout">本页内容依据亚马逊卖家后台公开的帮助文档整理，供写作时参考，不代表平台的官方解释。各站点和类目的要求可能不同，平台规则也会调整，请以卖家后台的实时提示为准。</p>
+  </article>
+</div>
+{{end}}

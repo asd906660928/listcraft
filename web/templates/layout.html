@@ -1,0 +1,101 @@
+{{define "layout"}}<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>{{template "title" .}}</title>
+<meta name="description" content="{{template "desc" .}}">
+{{- if .Canonical}}
+<link rel="canonical" href="{{.Canonical}}">
+<meta property="og:url" content="{{.Canonical}}">
+{{- end}}
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="{{.Cfg.SiteName}}">
+<meta property="og:title" content="{{template "title" .}}">
+<meta property="og:description" content="{{template "desc" .}}">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<meta name="format-detection" content="telephone=no">
+<link rel="icon" href="{{asset "img/favicon.svg"}}" type="image/svg+xml">
+<link rel="apple-touch-icon" href="{{asset "img/favicon.svg"}}">
+<link rel="stylesheet" href="{{asset "css/app.css"}}">
+{{- block "head" .}}{{end}}
+</head>
+<body class="page-{{block "kind" .}}home{{end}}"{{if .AI}} data-ai="1"{{end}}{{if .AccessCode}} data-access-code="1"{{end}}>
+<a class="skip" href="#main">跳到主要内容</a>
+<header class="nav" id="nav">
+  <div class="wrap nav-inner">
+    <a class="brand" href="/" aria-label="{{.Cfg.SiteName}} 首页">{{template "logo"}}<span>{{.Cfg.SiteName}}</span></a>
+    <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="nav-links" aria-label="菜单">
+      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M3 6h14M3 10h14M3 14h14"/></svg>
+    </button>
+    <ul class="nav-links" id="nav-links">
+      <li><a href="/generate"{{if eq .Page "generate"}} aria-current="page"{{end}}>生成</a></li>
+      <li><a href="/optimize"{{if eq .Page "optimize"}} aria-current="page"{{end}}>检查优化</a></li>
+      <li><a href="/guide"{{if eq .Page "guide"}} aria-current="page"{{end}}>规则指南</a></li>
+      <li><a href="/support"{{if eq .Page "support"}} aria-current="page"{{end}}>支持</a></li>
+    </ul>
+    <a class="btn btn-primary nav-cta" href="/generate">开始生成</a>
+  </div>
+</header>
+
+<main id="main">
+{{template "content" .}}
+</main>
+
+<footer class="footer">
+  <div class="wrap">
+    <div class="footer-cols">
+      <div>
+        <h2>工具</h2>
+        <ul>
+          <li><a href="/generate">Listing 生成</a></li>
+          <li><a href="/optimize">检查与优化</a></li>
+          <li><a href="/guide">规则指南</a></li>
+        </ul>
+      </div>
+      <div>
+        <h2>支持</h2>
+        <ul>
+          <li><a href="/support">支持中心</a></li>
+          <li><a href="/support#faq">常见问题</a></li>
+          <li><a href="/support#contact">在线留言</a></li>
+        </ul>
+      </div>
+      <div>
+        <h2>说明</h2>
+        <ul>
+          <li><a href="/privacy">隐私政策</a></li>
+          <li><a href="/terms">使用条款</a></li>
+        </ul>
+      </div>
+      <div>
+        <h2>联系我们</h2>
+        <ul>
+          {{- with .Cfg.Contact.Email}}<li>邮箱：<a href="mailto:{{.}}">{{.}}</a></li>{{end}}
+          {{- with .Cfg.Contact.WeChat}}<li>微信：{{.}}</li>{{end}}
+          {{- with .Cfg.Contact.QQ}}<li>QQ：{{.}}</li>{{end}}
+          {{- with .Cfg.Contact.Hours}}<li>{{.}}</li>{{end}}
+        </ul>
+      </div>
+    </div>
+    <div class="footer-bottom">
+      <p>© {{.Year}} {{.Cfg.SiteName}}。Amazon 是 Amazon.com, Inc. 或其附属公司的商标，本站是独立工具，与 Amazon 无关联。</p>
+      <div class="footer-legal">
+        {{- with .Cfg.ICP}}<a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener">{{.}}</a>{{end}}
+        {{- with .Cfg.PoliceBeian}}<a href="https://beian.mps.gov.cn/#/query/webSearch?code={{digits .}}" target="_blank" rel="noopener">{{.}}</a>{{end}}
+      </div>
+    </div>
+  </div>
+</footer>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script type="module" src="{{asset "js/nav.js"}}"></script>
+{{- block "scripts" .}}{{end}}
+</body>
+</html>
+{{end}}
+
+{{define "logo"}}<svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="6.5" fill="#0071e3"/><path d="M6.5 8h11M6.5 12h8M6.5 16h5" stroke="#fff" stroke-width="2" stroke-linecap="round"/><circle cx="17" cy="16" r="1.6" fill="#fff"/></svg>{{end}}
+
+{{define "desc"}}{{.Cfg.SiteName}} 帮亚马逊卖家生成标题、五点描述、产品描述和后台搜索词，并按亚马逊的字数和用词规则逐条检查。{{end}}
