@@ -16,7 +16,9 @@ import (
 	"time"
 )
 
-//go:embed web
+// 只嵌入页面实际用到的文件，*.test.mjs 等测试文件不会进入程序。
+//
+//go:embed web/templates/*.html web/static/css web/static/img web/static/js/*.js
 var webFS embed.FS
 
 // asset 是预先渲染、预先压缩好的响应体。启动时一次性生成，之后零开销直接写出。

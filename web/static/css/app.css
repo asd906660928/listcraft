@@ -1103,6 +1103,13 @@ img {
   font-variant-numeric: tabular-nums;
 }
 
+.score-box > span {
+  display: block;
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--graphite);
+}
+
 .score.good {
   color: var(--pass);
 }
@@ -1123,6 +1130,18 @@ img {
 .summary-text span {
   color: var(--graphite);
   font-size: 14px;
+}
+
+.goto-verify {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--warn);
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
 }
 
 .summary-actions {
@@ -1146,9 +1165,35 @@ img {
 }
 
 .coverage {
+  grid-column: 1 / -1;
   font-size: 14px;
   color: var(--graphite);
   margin: 14px 0 0;
+}
+
+.ask {
+  margin: 10px 0 4px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--warn-bg);
+  font-size: 14px;
+}
+
+.ask p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.ask-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.ruler-open {
+  margin: 14px 0 0;
+  font-size: 15px;
 }
 
 .notes {
@@ -1388,6 +1433,10 @@ img {
 .side-card ul {
   padding-left: 1.2em;
   margin: 0;
+}
+
+.side-card ul + p {
+  margin: 12px 0 0;
 }
 
 /* ---------- 文章页（规则指南、隐私、条款） ---------- */

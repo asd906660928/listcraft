@@ -396,3 +396,13 @@ func quoteJSON(s string) string {
 	b, _ := json.Marshal(s)
 	return string(b)
 }
+
+func TestTestFilesAreNotServed(t *testing.T) {
+	_, h := newTestApp(t, nil)
+	if w := do(h, http.MethodGet, "/static/js/rules.js", "", ""); w.Code != http.StatusOK {
+		t.Fatalf("rules.js 应可访问，得到 %d", w.Code)
+	}
+	if w := do(h, http.MethodGet, "/static/js/rules.test.mjs", "", ""); w.Code != http.StatusNotFound {
+		t.Fatalf("测试文件不应嵌入程序，得到 %d", w.Code)
+	}
+}

@@ -1,4 +1,4 @@
-import { $, debounce, fillForm, postJSON, readForm, showError, store, toast } from './core.js';
+import { $, DRAFT_FIELDS, debounce, fillForm, loadDraft, pick, postJSON, readForm, showError, store, toast } from './core.js';
 import { issueSummary } from './rules.js';
 import { ListingEditor } from './editor.js';
 
@@ -9,8 +9,6 @@ const form = $('#opt-form');
 const errorEl = $('#opt-error');
 const aiBtn = $('#opt-ai');
 
-let previous = null; // AI 改写前的版本，用于撤销
-
 const editor = new ListingEditor($('#opt-editor'), {
   placeholders: true,
   getContext: () => {
@@ -18,26 +16,14 @@ const editor = new ListingEditor($('#opt-editor'), {
     return { marketplace: f.marketplace, brand: f.brand, keywords: f.keywords };
   },
   onChange: (l) => store.set(LISTING_KEY, l),
-  actions: aiBtn ? [{ id: 'undo-ai', label: '撤销 AI 改写', onClick: undo }] : [],
 });
-const undoBtn = editor.extra['undo-ai'];
-if (undoBtn) undoBtn.hidden = true;
 
-function undo() {
-  if (!previous) return;
-  editor.set(previous);
-  store.set(LISTING_KEY, previous);
-  previous = null;
-  undoBtn.hidden = true;
-  toast('已恢复改写前的内容');
-}
-
-const savedForm = store.get(FORM_KEY);
+const savedForm = loadDraft(FORM_KEY, DRAFT_FIELDS.optimize);
 if (savedForm) fillForm(form, savedForm);
 const saved = store.get(LISTING_KEY);
 if (saved) editor.set(saved);
 
-const saveForm = debounce(() => store.set(FORM_KEY, readForm(form)), 300);
+const saveForm = debounce(() => store.set(FORM_KEY, pick(readForm(form), DRAFT_FIELDS.optimize)), 300);
 form.addEventListener('input', () => {
   saveForm();
   editor.recheck();
@@ -65,17 +51,23 @@ const SAMPLE = {
 $('#opt-sample').addEventListener('click', () => {
   fillForm(form, { marketplace: 'US', brand: 'Trailmate', keywords: 'insulated water bottle, 32 oz water bottle, sports water bottle' });
   saveForm();
+  editor.snapshot('填入示例');
   editor.set(SAMPLE);
   store.set(LISTING_KEY, SAMPLE);
   toast('已填入一条问题较多的示例，看看都查出了什么');
 });
 
 $('#opt-clear').addEventListener('click', () => {
+  // 先取消还没执行的自动保存，避免清空后又被写回去
+  saveForm.cancel();
+  editor.debounced.cancel();
+  form.reset();
   editor.set({ title: '', bullets: [], description: '', search_terms: '' });
+  editor.clearHistory();
   store.del(LISTING_KEY);
-  previous = null;
-  if (undoBtn) undoBtn.hidden = true;
-  toast('已清空');
+  store.del(FORM_KEY);
+  showError(errorEl, '');
+  toast('内容、设置和本地草稿都已清空');
 });
 
 if (aiBtn) {
@@ -115,10 +107,9 @@ if (aiBtn) {
         showError(errorEl, data.error || '改写失败，请稍后再试。');
         return;
       }
-      previous = l;
+      editor.snapshot('AI 改写');
       editor.set(data.listing);
-      store.set(LISTING_KEY, data.listing);
-      if (undoBtn) undoBtn.hidden = false;
+      store.set(LISTING_KEY, editor.get());
       toast('AI 已改写，不满意可以撤销');
       $('#opt-editor').scrollIntoView({ behavior: 'smooth', block: 'start' });
     } catch {

@@ -63,14 +63,47 @@ export const store = {
       /* 忽略 */
     }
   },
+  // 隐私模式或浏览器设置可能禁用本地存储，跨页带数据前先确认能用
+  available() {
+    try {
+      const k = 'lc:probe';
+      localStorage.setItem(k, '1');
+      const ok = localStorage.getItem(k) === '1';
+      localStorage.removeItem(k);
+      return ok;
+    } catch {
+      return false;
+    }
+  },
 };
+
+// 草稿只保存白名单里的字段。访问码（code）不在任何白名单里，不会写进本地存储。
+export const DRAFT_FIELDS = {
+  generate: ['mode', 'marketplace', 'brand', 'product', 'category', 'keywords', 'synonyms', 'features', 'material', 'size', 'color', 'quantity', 'audience', 'package', 'tone', 'extra'],
+  optimize: ['marketplace', 'brand', 'keywords'],
+};
+
+export function pick(obj, fields) {
+  return Object.fromEntries(fields.filter((f) => obj && f in obj).map((f) => [f, obj[f]]));
+}
+
+// 读取草稿；旧版本存下的多余字段（例如访问码）会顺便从本地存储里删掉。
+export function loadDraft(key, fields) {
+  const raw = store.get(key);
+  if (!raw || typeof raw !== 'object') return null;
+  const clean = pick(raw, fields);
+  if (Object.keys(clean).length !== Object.keys(raw).length) store.set(key, clean);
+  return clean;
+}
 
 export function debounce(fn, ms) {
   let t;
-  return (...args) => {
+  const run = (...args) => {
     clearTimeout(t);
     t = setTimeout(() => fn(...args), ms);
   };
+  run.cancel = () => clearTimeout(t);
+  return run;
 }
 
 export function download(filename, text) {

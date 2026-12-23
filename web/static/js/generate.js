@@ -1,4 +1,4 @@
-import { $, $$, debounce, fillForm, postJSON, readForm, showError, store, toast } from './core.js';
+import { $, $$, DRAFT_FIELDS, debounce, fillForm, loadDraft, pick, postJSON, readForm, showError, store, toast } from './core.js';
 import { ENGLISH_MARKETS } from './rules.js';
 import { generateLocal, SAMPLE } from './template-engine.js';
 import { ListingEditor } from './editor.js';
@@ -23,14 +23,17 @@ const editor = new ListingEditor(editorRoot, {
     const f = readForm(form);
     return { marketplace: f.marketplace, brand: f.brand, keywords: f.keywords };
   },
-  onChange: (l) => store.set(RESULT_KEY, { ...l, notes: store.get(RESULT_KEY, {}).notes || [] }),
+  onChange: (l) => store.set(RESULT_KEY, { ...l, notes: editor.notes }),
   actions: [
     {
       label: '在检查工具中打开',
       onClick: () => {
-        const f = readForm(form);
+        if (!store.available()) {
+          toast('浏览器禁用了本地存储，内容带不过去。请先用“复制全部”或“下载 .txt”保存，再到检查工具里粘贴。', 6000);
+          return;
+        }
         store.set('lc:opt-listing', editor.get());
-        store.set('lc:opt-form', { marketplace: f.marketplace, brand: f.brand, keywords: f.keywords });
+        store.set('lc:opt-form', pick(readForm(form), DRAFT_FIELDS.optimize));
         location.href = '/optimize';
       },
     },
@@ -38,6 +41,7 @@ const editor = new ListingEditor(editorRoot, {
 });
 
 function showResult(listing, { scroll = true } = {}) {
+  if (!editorRoot.hidden) editor.snapshot('重新生成');
   empty.hidden = true;
   editorRoot.hidden = false;
   editor.set(listing);
@@ -75,7 +79,7 @@ function countFeatures() {
 
 // ---------- 草稿 ----------
 
-const saveDraft = debounce(() => store.set(FORM_KEY, readForm(form)), 300);
+const saveDraft = debounce(() => store.set(FORM_KEY, pick(readForm(form), DRAFT_FIELDS.generate)), 300);
 form.addEventListener('input', () => {
   saveDraft();
   countFeatures();
@@ -87,7 +91,7 @@ form.addEventListener('change', (e) => {
   saveDraft();
 });
 
-const draft = store.get(FORM_KEY);
+const draft = loadDraft(FORM_KEY, DRAFT_FIELDS.generate);
 if (draft) fillForm(form, draft);
 applyMode();
 countFeatures();
@@ -103,13 +107,21 @@ $('#gen-sample').addEventListener('click', () => {
 
 $('#gen-clear').addEventListener('click', () => {
   const keepMode = mode();
+  // 先取消还没执行的自动保存，避免清空后又被写回去
+  saveDraft.cancel();
+  editor.debounced.cancel();
   form.reset();
   if (AI_ON) fillForm(form, { mode: keepMode });
   applyMode();
   countFeatures();
   store.del(FORM_KEY);
+  store.del(RESULT_KEY);
+  editor.set({});
+  editor.clearHistory();
+  editorRoot.hidden = true;
+  empty.hidden = false;
   showError(errorEl, '');
-  toast('表单已清空');
+  toast('表单和生成结果都已清空');
 });
 
 // ---------- 生成 ----------
