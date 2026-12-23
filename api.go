@@ -291,6 +291,13 @@ func validEmail(s string) bool {
 
 // ---------- AI 生成 / 改写 ----------
 
+// aiResponse 是 /api/ai 的成功响应。Partial 为 true 时，MissingFields 列出模型没有写全的字段。
+type aiResponse struct {
+	Listing       *Listing `json:"listing"`
+	Partial       bool     `json:"partial"`
+	MissingFields []string `json:"missing_fields,omitempty"`
+}
+
 func (a *app) handleAI(w http.ResponseWriter, r *http.Request) {
 	if a.ai == nil {
 		writeJSON(w, http.StatusServiceUnavailable, apiError{Error: "本站暂未开启 AI 生成，请使用模板生成。"})
@@ -337,7 +344,8 @@ func (a *app) handleAI(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusTooManyRequests, apiError{Error: "AI 生成次数已达每小时上限，请 " + waitText(wait) + "后再试。模板生成不受限制。"})
 		return
 	}
-	if !a.aiDaily.take(a.cfg.AI.DailyLimit) {
+	day, ok := a.aiDaily.take(a.cfg.AI.DailyLimit)
+	if !ok {
 		a.aiLimit.refund(ip) // 没有实际调用，不占用个人额度
 		writeJSON(w, http.StatusTooManyRequests, apiError{Error: "今日全站 AI 额度已用完，明天 0 点（北京时间）恢复。模板生成不受限制。"})
 		return
@@ -345,13 +353,14 @@ func (a *app) handleAI(w http.ResponseWriter, r *http.Request) {
 
 	ctx, cancel := context.WithTimeout(r.Context(), time.Duration(a.cfg.AI.TimeoutSec)*time.Second)
 	defer cancel()
-	listing, err := a.ai.run(ctx, req)
+	listing, used, err := a.ai.run(ctx, req)
+	a.aiDaily.record(used, err != nil) // 失败的调用也可能已经消耗了 Token
 	if err != nil {
 		var ue *userError
 		isUserErr := errors.As(err, &ue)
 		// 模型因内容拒答（422）时照常计数，避免反复提交违规内容；其余失败不是用户的问题，退还额度
 		if !isUserErr || ue.status != http.StatusUnprocessableEntity {
-			a.aiDaily.refund()
+			a.aiDaily.refund(day)
 			a.aiLimit.refund(ip)
 		}
 		if isUserErr {
@@ -364,7 +373,8 @@ func (a *app) handleAI(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadGateway, apiError{Error: "AI 服务暂时不可用，请稍后再试。"})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"listing": listing})
+	missing := listing.missing()
+	writeJSON(w, http.StatusOK, aiResponse{Listing: listing, Partial: len(missing) > 0, MissingFields: missing})
 }
 
 // ---------- 管理后台 ----------
@@ -411,23 +421,26 @@ func (a *app) handleAdminStats(w http.ResponseWriter, r *http.Request) {
 	}
 	var ms runtime.MemStats
 	runtime.ReadMemStats(&ms)
-	day, used := a.aiDaily.snapshot()
+	ai := a.aiDaily.snapshot()
 	var fileBytes int64
 	if fi, err := os.Stat(a.store.path); err == nil {
 		fileBytes = fi.Size()
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"version":       version,
-		"uptime_sec":    int(time.Since(a.started).Seconds()),
-		"go_heap_mb":    float64(ms.HeapAlloc) / (1 << 20),
-		"go_sys_mb":     float64(ms.Sys) / (1 << 20),
-		"goroutines":    runtime.NumGoroutine(),
-		"ai_enabled":    a.ai != nil,
-		"ai_model":      a.cfg.AI.Model,
-		"ai_day":        day,
-		"ai_used_today": used,
-		"ai_daily_cap":  a.cfg.AI.DailyLimit,
-		"message_bytes": fileBytes,
-		"notify":        a.notifier.enabled(),
+		"version":          version,
+		"uptime_sec":       int(time.Since(a.started).Seconds()),
+		"go_heap_mb":       float64(ms.HeapAlloc) / (1 << 20),
+		"go_sys_mb":        float64(ms.Sys) / (1 << 20),
+		"goroutines":       runtime.NumGoroutine(),
+		"ai_enabled":       a.ai != nil,
+		"ai_model":         a.cfg.AI.Model,
+		"ai_day":           ai.Day,
+		"ai_used_today":    ai.Requests,
+		"ai_daily_cap":     a.cfg.AI.DailyLimit,
+		"ai_input_tokens":  ai.InputTokens,
+		"ai_output_tokens": ai.OutputTokens,
+		"ai_errors":        ai.Errors,
+		"message_bytes":    fileBytes,
+		"notify":           a.notifier.enabled(),
 	})
 }

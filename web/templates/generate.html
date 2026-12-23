@@ -116,6 +116,7 @@
 
       <div class="form-actions">
         <button class="btn btn-primary" type="submit" id="gen-submit">生成 Listing</button>
+        {{if .AI}}<button class="btn btn-quiet" type="button" id="gen-cancel" hidden>取消</button>{{end}}
         <button class="btn btn-plain" type="button" id="gen-clear">清空</button>
       </div>
       <p class="form-error" id="gen-error" role="alert" hidden></p>

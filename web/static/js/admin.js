@@ -25,6 +25,8 @@ function fmtBytes(n) {
   return `${(n / (1 << 20)).toFixed(1)} MB`;
 }
 
+const fmtNum = (n) => Number(n || 0).toLocaleString('zh-CN');
+
 function fmtUptime(s) {
   const d = Math.floor(s / 86400);
   const h = Math.floor((s % 86400) / 3600);
@@ -54,7 +56,9 @@ async function load() {
     stat('Go 堆内存', `${stats.go_heap_mb.toFixed(1)} MB`),
     stat('Go 占用内存', `${stats.go_sys_mb.toFixed(1)} MB`),
     stat('AI 生成', stats.ai_enabled ? stats.ai_model : '未开启'),
-    stat('今日 AI 调用', stats.ai_enabled ? `${stats.ai_used_today} / ${stats.ai_daily_cap || '不限'}` : '–'),
+    stat('今日 AI 调用次数', stats.ai_enabled ? `${stats.ai_used_today} / ${stats.ai_daily_cap || '不限'}` : '–'),
+    stat('今日实际 Token（输入 / 输出）', stats.ai_enabled ? `${fmtNum(stats.ai_input_tokens)} / ${fmtNum(stats.ai_output_tokens)}` : '–'),
+    stat('今日 AI 失败或取消', stats.ai_enabled ? `${fmtNum(stats.ai_errors)} 次` : '–'),
     stat('留言文件', fmtBytes(stats.message_bytes)),
     stat('新留言通知', stats.notify ? '已配置' : '未配置'),
     stat('版本', stats.version),

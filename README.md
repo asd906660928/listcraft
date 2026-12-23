@@ -23,11 +23,11 @@ systemd 配置里还设了 64 MB 的软上限和 160 MB 的硬上限，在 1 核
 | --- | --- | --- |
 | 首页 | `/` | 产品介绍，带一个可以直接输入的标题检查器 |
 | Listing 生成 | `/generate` | 模板生成（浏览器内完成、免费不限次）；开启后可用 AI 生成，支持中文输入、10 个站点语言 |
-| 检查与优化 | `/optimize` | 粘贴现有 Listing，逐条标出问题，大部分可一键修复；开启 AI 后可整体改写 |
+| 检查与优化 | `/optimize` | 粘贴现有 Listing，逐条标出问题，格式类问题可一键全部修复，每一步都能撤销；开启 AI 后可整体改写 |
 | 规则指南 | `/guide` | 标题、五点、描述、搜索词、主图规则整理 |
 | 支持中心 | `/support` | 邮箱、微信（可放二维码）、QQ、Telegram、WhatsApp、电话、常见问题、在线留言 |
 | 隐私政策 / 使用条款 | `/privacy` `/terms` | |
-| 后台 | `/admin` | 查看留言和运行状态，口令登录 |
+| 后台 | `/admin` | 查看留言、运行状态、当天的 AI 次数和 Token 用量，口令登录 |
 
 检查规则包括：标题 200 字符、禁用字符 `! $ ? _ { } ^ ¬ ¦`、同一词最多 2 次、促销用语、全大写、主关键词是否在前 80 字符；五点的长度、表情和装饰符号、联系方式；描述的 2000 字符和 HTML；后台搜索词的 249 字节（日本站 500 字节）、重复词、与标题重复的词、品牌名、ASIN；以及抗菌驱虫类（EPA）和医疗功效类宣称。非英语站点只做通用检查，当地语言的违禁词表还没有。
 
@@ -43,13 +43,17 @@ listcraft/
 ├── api.go               留言、AI、后台接口
 ├── ai.go                调用 Claude API 生成/改写 Listing
 ├── store.go             留言存储（JSONL 文件）和通知（Webhook、邮件）
-├── limiter.go           按 IP 限流、每日 AI 额度
+├── limiter.go           按 IP 限流
+├── usage.go             每日 AI 额度和 Token 统计（落盘，重启不清零）
+├── *_test.go            Go 测试
 ├── web/templates/       页面模板
 ├── web/static/          样式、脚本、图标
-│   └── js/rules.js      检查规则（改规则看这个文件）
+│   ├── js/rules.js      检查规则（改规则看这个文件）
+│   └── js/*.test.mjs    前端测试（不会打包进程序）
 ├── deploy/              systemd、Nginx 配置和一键安装脚本
 ├── config.example.json  配置示例
 ├── .env.example         密钥示例
+├── .github/workflows/   提交后自动运行测试
 └── build.sh             打包脚本
 ```
 
@@ -79,7 +83,7 @@ tar -xzf listcraft-linux-amd64.tar.gz
 cd listcraft-linux-amd64 && sudo bash deploy/install.sh
 ```
 
-安装脚本会：创建 `listcraft` 系统用户；把程序装到 `/opt/listcraft`；生成 `config.json` 和带随机后台口令的 `.env`；注册并启动 systemd 服务（开机自启）。程序默认只监听本机的 `127.0.0.1:8080`。
+安装脚本会：创建 `listcraft` 系统用户；把程序装到 `/opt/listcraft`；生成 `config.json` 和带随机后台口令的 `.env`；注册并启动 systemd 服务（开机自启）。程序默认只监听本机的 `127.0.0.1:8080`；改过 `listen` 时，脚本会按新地址检查服务是否启动，Nginx 里的 `proxy_pass` 也要改成同一个地址。
 
 ### 3. 修改配置
 
@@ -106,6 +110,8 @@ sudo nginx -t && sudo systemctl reload nginx
 ```bash
 sudo certbot --nginx -d 你的域名
 ```
+
+HTTPS 稳定运行后，可以按 `deploy/nginx.conf` 里的注释开启 HSTS。
 
 **用宝塔面板：** 新建一个站点（纯静态即可），在站点设置里添加“反向代理”，目标 URL 填 `http://127.0.0.1:8080`，再在 SSL 里申请证书。
 
@@ -135,7 +141,7 @@ sudo certbot --nginx -d 你的域名
 | `site_url` | 空 | 完整域名，填了才会输出 canonical 链接和 `sitemap.xml` |
 | `icp` / `police_beian` | 空 | ICP 备案号 / 公安备案号，显示在页脚并链接到查询页 |
 | `contact.*` | | 邮箱、微信、微信二维码、QQ、QQ 群、Telegram、WhatsApp、电话、服务时间、回复时效。留空的不显示 |
-| `data_dir` | `data` | 留言保存目录 |
+| `data_dir` | `data` | 数据目录：留言 `messages.jsonl`、当天的 AI 用量 `ai-usage.json` |
 | `public_dir` | `public` | 自定义文件目录，以 `/public/` 对外提供（例如微信二维码） |
 | `trust_proxy` | `true` | 请求来自受信任的反向代理时，按代理头识别用户 IP |
 | `trusted_proxies` | 空 | 受信任代理的 IP 或 CIDR 列表。留空时只信任本机，适合 Nginx 和程序在同一台机器的情况。Nginx 在 Docker、另一台内网机器，或前面有 Cloudflare 时，填它们的网段，如 `["172.17.0.0/16"]`，否则所有访客会共用一份频率限制。填了之后只认列表里的地址，并以 `X-Forwarded-For` 为准 |
@@ -143,7 +149,7 @@ sudo certbot --nginx -d 你的域名
 | `ai.model` | `claude-opus-5-5` | AI 使用的模型 |
 | `ai.effort` | `medium` | 思考深度：`low` / `medium` / `high` |
 | `ai.per_ip_per_hour` | `10` | 每个 IP 每小时的 AI 次数 |
-| `ai.daily_limit` | `300` | 全站每天的 AI 总次数（北京时间 0 点重置），用来封顶成本 |
+| `ai.daily_limit` | `300` | 全站每天的 AI 总次数（北京时间 0 点重置，重启不清零），用来控制成本。调用失败或用户取消时会退还次数 |
 | `ai.concurrency` | `3` | 同时进行的 AI 请求数 |
 | `notify.webhook_type` | `wecom` | 留言推送格式：`wecom`（企业微信）、`dingtalk`（钉钉）、`feishu`（飞书）、`generic` |
 | `notify.smtp.*` | | 留言邮件通知，`port` 为 465（SSL）或 587（STARTTLS） |
@@ -182,7 +188,9 @@ sudo certbot --nginx -d 你的域名
 
 - 服务器需要能访问 `api.anthropic.com`，并且所在地区和使用方式要符合 Anthropic 的服务条款。不满足时请不要开启，网站其他功能不受影响。
 - 默认模型是 `claude-opus-5-5`（effort 为 `medium`），使用结构化输出直接返回标题、五点、描述、搜索词和给卖家的中文提示。对 Opus 5.5 还开启了服务端拒答回退：如果模型出于安全策略拒绝某次请求，API 会自动换用备用模型重试；如不需要，在 `config.json` 的 `ai` 里加 `"fallbacks": false`。
-- 想降低成本，可以把 `ai.model` 改成 `claude-sonnet-5-5` 或 `claude-haiku-5-5`。按官方价格粗略估算，单次生成在 Opus 5.5 上约 0.05–0.1 美元，Haiku 5.5 上不到 0.01 美元，实际以你账户的用量为准。`ai.daily_limit` 可以给每天的总花费封顶。
+- 想降低成本，可以把 `ai.model` 改成 `claude-sonnet-5-5` 或 `claude-haiku-5-5`。按官方价格粗略估算，单次生成在 Opus 5.5 上约 0.05–0.1 美元，Haiku 5.5 上不到 0.01 美元，实际以你账户的用量为准。`ai.daily_limit` 可以控制每天的花费。
+- 每日上限按“得到结果的次数”算，不是严格的花费上限：上游故障、返回异常或用户取消时次数会退还，但 Anthropic 可能已经按 Token 计费。后台的“今日实际 Token”和“今日 AI 失败或取消”可以看出差距（取消的请求拿不到 Token 数，只计入次数）。需要硬性上限时，请在 Anthropic Console 里设置月度消费限额。
+- 模型偶尔没有写全时，页面会标明“部分生成”和缺少的字段；改写时缺少的字段保留原稿。
 - 想只给付费客户或熟人用，设置 `AI_ACCESS_CODE`，然后在支持页把访问码发给他们。
 
 ## 修改页面和规则
@@ -191,9 +199,17 @@ sudo certbot --nginx -d 你的域名
 - 样式：`web/static/css/app.css`（顶部的变量控制颜色、圆角等，自动适配深色模式）
 - 检查规则、违禁词表：`web/static/js/rules.js`（改完把 `RULE_META.updated` 更新为当天日期，并运行 `node --test web/static/js/*.test.mjs`，需要 Node 22 以上）
 - 模板生成逻辑：`web/static/js/template-engine.js`
-- AI 提示词：`ai.go` 里的 `systemPrompt`
+- AI 提示词：`ai.go` 里的 `systemPrompt`，各站点的特殊要求在 `marketRules`
 
-改完重新执行 `./build.sh` 并按“升级”步骤部署。本地预览：
+改完先运行测试（不会访问真实的 AI 接口）：
+
+```bash
+go vet ./... && go test -race ./... && node --test web/static/js/*.test.mjs
+```
+
+推送到 GitHub 后，`.github/workflows/ci.yml` 会自动运行同样的检查。
+
+通过后重新执行 `./build.sh` 并按“升级”步骤部署。本地预览：
 
 ```bash
 go run . -config config.example.json

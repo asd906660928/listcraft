@@ -30,8 +30,8 @@ type app struct {
 	notifier     *notifier
 	ai           *aiService
 	aiLimit      *limiter
-	aiCodeLimit  *limiter // AI 访问码输错次数
-	aiDaily      dailyCounter
+	aiCodeLimit  *limiter      // AI 访问码输错次数
+	aiDaily      *dailyCounter // 全站当天的 AI 用量
 	contactLimit *limiter
 	adminLimit   *limiter // 后台口令输错次数
 	proxies      []netip.Prefix
@@ -59,6 +59,7 @@ func newApp(cfg Config) (*app, error) {
 		notifier:     &notifier{cfg: cfg.Notify, client: &http.Client{Timeout: 15 * time.Second}},
 		aiLimit:      newLimiter(cfg.AI.PerIPPerHour, time.Hour),
 		aiCodeLimit:  newLimiter(10, time.Hour),
+		aiDaily:      newDailyCounter(cfg.DataDir),
 		contactLimit: newLimiter(cfg.Limits.ContactPerIPPerHour, time.Hour),
 		adminLimit:   newLimiter(20, time.Hour),
 		proxies:      proxies,

@@ -1,4 +1,5 @@
-import { $, $$, DRAFT_FIELDS, debounce, fillForm, loadDraft, pick, postJSON, readForm, showError, store, toast } from './core.js';
+import { $, $$, DRAFT_FIELDS, debounce, fillForm, loadDraft, pick, readForm, showError, store, toast } from './core.js';
+import { callAI, fieldNames } from './ai.js';
 import { ENGLISH_MARKETS } from './rules.js';
 import { generateLocal, SAMPLE } from './template-engine.js';
 import { ListingEditor } from './editor.js';
@@ -182,31 +183,32 @@ form.addEventListener('submit', async (e) => {
 
   // AI 生成
   busy = true;
-  submit.disabled = true;
-  const started = Date.now();
-  const label = submit.textContent;
-  const tick = setInterval(() => {
-    submit.textContent = `正在生成 ${Math.round((Date.now() - started) / 1000)} 秒`;
-  }, 1000);
-  submit.textContent = '正在生成…';
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 180000);
-  try {
-    const { ok, data: res } = await postJSON('/api/ai', { ...data, mode: 'generate' }, { signal: ctrl.signal });
-    if (!ok) {
-      if (res.field === 'code') invalid('code', res.error);
-      else showError(errorEl, res.error || '生成失败，请稍后再试。');
-      return;
-    }
-    showResult(res.listing);
-    toast('AI 已生成，可以直接修改');
-  } catch {
-    showError(errorEl, '等待时间过长，已停止。请稍后再试，或减少输入内容。');
-  } finally {
-    clearTimeout(timer);
-    clearInterval(tick);
-    busy = false;
-    submit.disabled = false;
-    submit.textContent = label;
+  editor.closeAsk();
+  const { status, data: res } = await callAI({ ...data, mode: 'generate' }, {
+    button: submit,
+    cancel: $('#gen-cancel'),
+    busyText: '正在生成',
+    lock: () => form.elements,
+  });
+  busy = false;
+  if (status === 'canceled') {
+    toast('已取消生成');
+    return;
   }
+  if (status === 'timeout') {
+    showError(errorEl, '等待时间过长，已停止。请稍后再试，或减少输入内容。');
+    return;
+  }
+  if (status === 'error') {
+    if (res.field === 'code') invalid('code', res.error);
+    else showError(errorEl, res.error || '生成失败，请稍后再试。');
+    return;
+  }
+  showResult(res.listing);
+  if (!res.partial) {
+    toast('AI 已生成，可以直接修改');
+    return;
+  }
+  const missing = fieldNames(res.missing_fields || []);
+  editor.ask(editor.summaryEl, `部分生成（缺少：${missing}）。可以自己补充，也可以重新生成一次。`, [['知道了', null, true]]);
 });

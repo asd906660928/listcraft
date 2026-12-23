@@ -15,6 +15,28 @@ if [ ! -x "$SRC/listcraft" ]; then
   exit 1
 fi
 
+# 程序实际监听的地址，用于健康检查和提示。
+# 取 config.json 里的 listen；.env 里的 LISTEN、PORT 会覆盖它，与程序的读取规则一致。
+listen_addr() {
+  local cfg="$1" env="$2" addr="" v
+  if [ -f "$cfg" ]; then
+    addr="$(sed -n 's/.*"listen"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$cfg" | head -n 1)"
+  fi
+  if [ -f "$env" ]; then
+    v="$(sed -n 's/^LISTEN=//p' "$env" | tail -n 1 | tr -d "\"'[:space:]")"
+    [ -z "$v" ] || addr="$v"
+    v="$(sed -n 's/^PORT=//p' "$env" | tail -n 1 | tr -d "\"'[:space:]")"
+    [ -z "$v" ] || addr=":$v"
+  fi
+  case "$addr" in
+    "") addr="127.0.0.1:8080" ;;
+    # 监听所有网卡时，从本机访问用 127.0.0.1
+    :*) addr="127.0.0.1$addr" ;;
+    0.0.0.0:* | "[::]:"*) addr="127.0.0.1:${addr##*:}" ;;
+  esac
+  echo "$addr"
+}
+
 id listcraft >/dev/null 2>&1 || useradd --system --home "$DEST" --shell /usr/sbin/nologin listcraft
 mkdir -p "$DEST/data" "$DEST/public"
 
@@ -41,14 +63,26 @@ install -m 644 "$SRC/deploy/listcraft.service" /etc/systemd/system/listcraft.ser
 systemctl daemon-reload
 systemctl enable listcraft >/dev/null 2>&1
 systemctl restart listcraft
-sleep 1
 
-if systemctl is-active --quiet listcraft && curl -fsS http://127.0.0.1:8080/healthz >/dev/null 2>&1; then
+ADDR="$(listen_addr "$DEST/config.json" "$DEST/.env")"
+healthy=""
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+  sleep 1
+  if curl -fsS --max-time 3 "http://$ADDR/healthz" >/dev/null 2>&1; then
+    healthy=1
+    break
+  fi
+done
+
+if [ -n "$healthy" ] && systemctl is-active --quiet listcraft; then
   echo
-  echo "Listcraft 已启动：http://127.0.0.1:8080"
+  echo "Listcraft 已启动：http://$ADDR"
   echo "后台口令：grep ADMIN_TOKEN $DEST/.env"
-  echo "下一步：配置 Nginx 反向代理（见 deploy/nginx.conf），或在宝塔面板里添加反向代理到 http://127.0.0.1:8080"
+  echo "下一步：配置 Nginx 反向代理（见 deploy/nginx.conf），或在宝塔面板里添加反向代理到 http://$ADDR"
+  if [ "$ADDR" != "127.0.0.1:8080" ]; then
+    echo "注意：监听地址不是默认的 127.0.0.1:8080，Nginx 里的 proxy_pass 要改成 http://$ADDR"
+  fi
 else
-  echo "服务没有正常启动，请查看日志：journalctl -u listcraft -n 50 --no-pager" >&2
+  echo "服务没有正常启动（检查地址 http://$ADDR/healthz），请查看日志：journalctl -u listcraft -n 50 --no-pager" >&2
   exit 1
 fi

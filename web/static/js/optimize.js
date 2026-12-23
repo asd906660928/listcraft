@@ -1,4 +1,5 @@
-import { $, DRAFT_FIELDS, debounce, fillForm, loadDraft, pick, postJSON, readForm, showError, store, toast } from './core.js';
+import { $, $$, DRAFT_FIELDS, debounce, fillForm, loadDraft, pick, readForm, showError, store, toast } from './core.js';
+import { callAI, fieldNames, mergePartial } from './ai.js';
 import { issueSummary } from './rules.js';
 import { ListingEditor } from './editor.js';
 
@@ -96,37 +97,58 @@ if (aiBtn) {
       issues: issueSummary(result),
     };
     showError(errorEl, '');
-    aiBtn.disabled = true;
-    const label = aiBtn.textContent;
-    const started = Date.now();
-    aiBtn.textContent = '正在改写…';
-    const tick = setInterval(() => {
-      aiBtn.textContent = `正在改写 ${Math.round((Date.now() - started) / 1000)} 秒`;
-    }, 1000);
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 180000);
-    try {
-      const { ok, data } = await postJSON('/api/ai', body, { signal: ctrl.signal });
-      if (!ok) {
-        showError(errorEl, data.error || '改写失败，请稍后再试。');
-        if (data.field === 'code') {
-          settings.open = true;
-          form.elements.code?.focus();
-        }
-        return;
-      }
-      editor.snapshot('AI 改写');
-      editor.set(data.listing);
-      store.set(LISTING_KEY, editor.get());
-      toast('AI 已改写，不满意可以撤销');
-      editor.reveal();
-    } catch {
-      showError(errorEl, '等待时间过长，已停止。请稍后再试。');
-    } finally {
-      clearTimeout(timer);
-      clearInterval(tick);
-      aiBtn.disabled = false;
-      aiBtn.textContent = label;
+    editor.closeAsk();
+    const { status, data } = await callAI(body, {
+      button: aiBtn,
+      cancel: $('#opt-cancel'),
+      busyText: '正在改写',
+      // 正文也锁定：结果回来会整体替换，等待期间的修改会丢
+      lock: () => [...form.elements, ...$$('button', $('.opt-bar')), ...$$('textarea, button', $('#opt-editor'))],
+    });
+    if (status === 'canceled') {
+      toast('已取消改写，内容没有改动');
+      return;
     }
+    if (status === 'timeout') {
+      showError(errorEl, '等待时间过长，已停止，内容没有改动。请稍后再试。');
+      return;
+    }
+    if (status === 'error') {
+      showError(errorEl, data.error || '改写失败，请稍后再试。');
+      if (data.field === 'code') {
+        settings.open = true;
+        form.elements.code?.focus();
+      }
+      return;
+    }
+    applyRewrite(l, data);
   });
+}
+
+function applyRewrite(original, { listing, partial, missing_fields: missing = [] }) {
+  const { listing: merged, kept } = partial ? mergePartial(original, listing, missing) : { listing, kept: [] };
+  editor.snapshot('AI 改写');
+  editor.set(merged);
+  editor.commit();
+  editor.reveal();
+  if (!partial) {
+    toast('AI 已改写，不满意可以撤销');
+    return;
+  }
+
+  const blank = missing.filter((f) => !kept.includes(f));
+  const text = `部分生成（缺少：${fieldNames(missing)}）。` +
+    (kept.length ? `${fieldNames(kept)}保留了你的原稿，其余已改写。` : '') +
+    (blank.length ? `${fieldNames(blank)}原稿里也没有，请补全或重新改写。` : '');
+  const choices = [['保留这份结果', null, true]];
+  const written = (listing.bullets || []).length;
+  if (kept.includes('bullets') && written) {
+    choices.push([`五点改用 AI 写的 ${written} 条`, () => {
+      editor.snapshot('改用 AI 的五点');
+      editor.set({ ...editor.get(), bullets: listing.bullets, notes: editor.notes });
+      editor.commit();
+    }]);
+  }
+  choices.push(['撤销改写', () => editor.undo()]);
+  editor.ask(editor.summaryEl, text, choices);
 }

@@ -78,6 +78,10 @@ body.page-admin {
   background: var(--mist);
 }
 
+[hidden] {
+  display: none !important;
+}
+
 h1, h2, h3, h4 {
   margin: 0;
   font-weight: 600;
@@ -1154,14 +1158,6 @@ img {
   background: var(--fail-bg);
   color: var(--fail);
   font-size: 14px;
-}
-
-.form-error[hidden] {
-  display: none;
-}
-
-[data-ai-only][hidden] {
-  display: none !important;
 }
 
 /* 输出区 */

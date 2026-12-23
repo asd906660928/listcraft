@@ -125,7 +125,7 @@ func TestAccessCodeLockout(t *testing.T) {
 	if w := postJSON(h, "/api/ai", body); w.Code != http.StatusTooManyRequests {
 		t.Fatalf("锁定后正确访问码也应返回 429，得到 %d", w.Code)
 	}
-	if _, used := a.aiDaily.snapshot(); used != 0 {
+	if used := a.aiDaily.snapshot().Requests; used != 0 {
 		t.Fatalf("访问码错误不应消耗每日额度，得到 %d", used)
 	}
 }

@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+
+      - name: gofmt
+        run: test -z "$(gofmt -l . | tee /dev/stderr)"
+      - name: go vet
+        run: go vet ./...
+      # 测试用 httptest 模拟 AI 接口，不需要任何密钥，也不会访问真实接口
+      - name: Go 测试
+        run: go test -race -v ./...
+      - name: 前端规则与模板测试
+        run: node --test web/static/js/*.test.mjs
+      - name: 脚本语法检查
+        run: bash -n build.sh deploy/install.sh
+      - name: 打包
+        run: ./build.sh
