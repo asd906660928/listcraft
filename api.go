@@ -11,11 +11,14 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"net/mail"
+	"net/netip"
 	"os"
 	"runtime"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -31,24 +34,70 @@ type apiError struct {
 	Field string `json:"field,omitempty"`
 }
 
-// clientIP 只在请求来自本机反向代理时才相信代理头。
+func isJSONRequest(r *http.Request) bool {
+	return strings.HasPrefix(r.Header.Get("Content-Type"), "application/json")
+}
+
+// clientIP 返回访客 IP。只有请求来自受信任的代理时才相信代理头，否则用连接的来源地址。
 func (a *app) clientIP(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		host = r.RemoteAddr
 	}
-	if a.cfg.TrustProxy {
-		if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
-			if v := strings.TrimSpace(r.Header.Get("X-Real-IP")); v != "" {
-				return v
-			}
-			if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-				parts := strings.Split(xff, ",")
-				return strings.TrimSpace(parts[len(parts)-1])
-			}
-		}
+	remote, err := netip.ParseAddr(host)
+	if err != nil || !a.cfg.TrustProxy || !a.isProxy(remote) {
+		return host
+	}
+	realIP, hasReal := parseHeaderIP(r.Header.Get("X-Real-IP"))
+	// 默认配置（本机 Nginx）：X-Real-IP 由 Nginx 覆盖写入，优先采用。
+	// 自定义了 trusted_proxies 时可能有多级代理，而有的代理（如 Cloudflare）会原样转发访客自带的
+	// X-Real-IP，所以改为以 X-Forwarded-For 为准。
+	if hasReal && len(a.cfg.TrustedProxies) == 0 {
+		return realIP.String()
+	}
+	if ip, ok := a.forwardedIP(r.Header.Values("X-Forwarded-For")); ok {
+		return ip.String()
+	}
+	if hasReal {
+		return realIP.String()
 	}
 	return host
+}
+
+func (a *app) isProxy(ip netip.Addr) bool {
+	ip = ip.Unmap()
+	for _, p := range a.proxies {
+		if p.Contains(ip) {
+			return true
+		}
+	}
+	return false
+}
+
+// forwardedIP 从右往左跳过受信任的代理，返回第一个不受信任的地址；更左边的内容可能是访客伪造的。
+func (a *app) forwardedIP(headers []string) (netip.Addr, bool) {
+	parts := strings.Split(strings.Join(headers, ","), ",")
+	var last netip.Addr
+	for i := len(parts) - 1; i >= 0; i-- {
+		ip, ok := parseHeaderIP(parts[i])
+		if !ok {
+			break
+		}
+		last = ip
+		if !a.isProxy(ip) {
+			break
+		}
+	}
+	return last, last.IsValid()
+}
+
+func parseHeaderIP(s string) (netip.Addr, bool) {
+	s = strings.TrimSpace(s)
+	if ap, err := netip.ParseAddrPort(s); err == nil {
+		return ap.Addr().Unmap(), true
+	}
+	ip, err := netip.ParseAddr(s)
+	return ip.Unmap(), err == nil
 }
 
 func waitText(d time.Duration) string {
@@ -70,12 +119,29 @@ type contactInput struct {
 	Topic   string `json:"topic"`
 	Message string `json:"message"`
 	Website string `json:"website"` // 蜜罐字段，真人看不到
-	TS      int64  `json:"ts"`      // 表单打开时间（毫秒）
+
+	ElapsedMS int64 `json:"elapsed_ms"` // 打开表单到提交的时长（毫秒），由浏览器自己计算，与时钟是否准确无关
+	TS        int64 `json:"ts"`         // 旧版页面：表单打开时刻（毫秒时间戳）
+}
+
+const minFillTime = 2 * time.Second
+
+// tooFast 判断是否提交得过快。没有任何时长信息时（例如禁用 JavaScript）放行；
+// 旧版页面的时间戳晚于服务器时间，说明访客电脑的时钟偏快，也放行。
+func (in contactInput) tooFast(now time.Time) bool {
+	if in.ElapsedMS > 0 {
+		return in.ElapsedMS < minFillTime.Milliseconds()
+	}
+	if in.TS > 0 {
+		d := now.Sub(time.UnixMilli(in.TS))
+		return d >= 0 && d < minFillTime
+	}
+	return false
 }
 
 func (a *app) handleContact(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
-	isJSON := strings.HasPrefix(r.Header.Get("Content-Type"), "application/json")
+	isJSON := isJSONRequest(r)
 
 	var in contactInput
 	if isJSON {
@@ -92,6 +158,7 @@ func (a *app) handleContact(w http.ResponseWriter, r *http.Request) {
 			Name: r.PostFormValue("name"), Email: r.PostFormValue("email"), WeChat: r.PostFormValue("wechat"),
 			Topic: r.PostFormValue("topic"), Message: r.PostFormValue("message"), Website: r.PostFormValue("website"),
 		}
+		in.ElapsedMS, _ = strconv.ParseInt(r.PostFormValue("elapsed_ms"), 10, 64)
 		in.TS, _ = strconv.ParseInt(r.PostFormValue("ts"), 10, 64)
 	}
 
@@ -111,9 +178,14 @@ func (a *app) handleContact(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ip := a.clientIP(r)
-	// 机器人：填了蜜罐字段，或打开表单不到 2 秒就提交。假装成功，不保存。
-	if in.Website != "" || (in.TS > 0 && time.Since(time.UnixMilli(in.TS)) < 2*time.Second) {
-		succeed(newID())
+	// 疑似机器人的提交一律明确报错：不保存，也绝不返回留言编号，
+	// 这样即使误判了真人，对方也知道没有发送成功。
+	if in.Website != "" {
+		fail(http.StatusBadRequest, "", "提交没有通过验证，留言未保存。请刷新页面后重试，或直接发邮件联系我们。")
+		return
+	}
+	if in.tooFast(time.Now()) {
+		fail(http.StatusBadRequest, "", "提交过快，请确认内容后稍候再点发送。")
 		return
 	}
 
@@ -163,30 +235,58 @@ func (a *app) handleContact(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	log.Printf("contact: new message %s from %s", m.ID, ip)
-	go a.notifier.send(a.cfg.SiteName, m)
+	a.notifyWG.Go(func() { a.notifier.send(a.cfg.SiteName, m) })
 	succeed(m.ID)
 }
 
-// contactFormResult 用于浏览器禁用 JavaScript 时的普通表单提交。
+// contactFormResult 用于浏览器禁用 JavaScript 时的普通表单提交。样式全部来自 app.css，不使用内联样式。
 func (a *app) contactFormResult(w http.ResponseWriter, status int, msg string) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
-	fmt.Fprintf(w, `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">`+
-		`<title>提交未成功</title><p style="font:17px/1.6 system-ui;max-width:32em;margin:15vh auto;padding:0 20px">`+
-		`提交未成功：%s<br><a href="/support#contact">返回修改</a></p>`, html.EscapeString(msg))
+	fmt.Fprintf(w, `<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>提交未成功</title>
+<link rel="stylesheet" href="/static/css/app.css?v=%s">
+</head>
+<body>
+<main class="notfound"><div class="wrap">
+<h1>提交未成功</h1>
+<p>%s<br>按浏览器的“后退”可以回到刚才填写的内容。</p>
+<div class="hero-actions"><a class="btn btn-primary" href="/support#contact">返回支持中心</a></div>
+</div></main>
+</body>
+</html>
+`, a.site.versions["css/app.css"], html.EscapeString(msg))
 }
 
 func validEmail(s string) bool {
-	if len(s) > 120 || strings.ContainsAny(s, " \t\r\n<>\",;") {
+	if len(s) > 120 || strings.Count(s, "@") != 1 || strings.ContainsAny(s, " \t\r\n<>\",;()") {
 		return false
 	}
-	at := strings.LastIndex(s, "@")
-	if at < 1 {
+	addr, err := mail.ParseAddress(s)
+	if err != nil || addr.Address != s {
 		return false
 	}
-	domain := s[at+1:]
-	dot := strings.LastIndex(domain, ".")
-	return dot > 0 && dot < len(domain)-2
+	labels := strings.Split(s[strings.Index(s, "@")+1:], ".")
+	if len(labels) < 2 {
+		return false
+	}
+	for _, l := range labels {
+		if l == "" || strings.HasPrefix(l, "-") || strings.HasSuffix(l, "-") {
+			return false
+		}
+		for _, c := range l {
+			if c != '-' && !unicode.IsLetter(c) && !unicode.IsDigit(c) {
+				return false
+			}
+		}
+	}
+	tld := labels[len(labels)-1]
+	return utf8.RuneCountInString(tld) >= 2 && strings.ContainsFunc(tld, unicode.IsLetter)
 }
 
 // ---------- AI 生成 / 改写 ----------
@@ -220,19 +320,25 @@ func (a *app) handleAI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	ip := a.clientIP(r)
 	if code := a.cfg.AI.AccessCode; code != "" {
+		if blocked, wait := a.aiCodeLimit.blocked(ip); blocked {
+			writeJSON(w, http.StatusTooManyRequests, apiError{Error: "访问码错误次数过多，请 " + waitText(wait) + "后再试。", Field: "code"})
+			return
+		}
 		if subtle.ConstantTimeCompare([]byte(strings.TrimSpace(req.Code)), []byte(code)) != 1 {
+			a.aiCodeLimit.record(ip)
 			writeJSON(w, http.StatusForbidden, apiError{Error: "访问码不正确。没有访问码？可以在支持页面联系我们获取。", Field: "code"})
 			return
 		}
 	}
 
-	ip := a.clientIP(r)
 	if ok, wait := a.aiLimit.allow(ip); !ok {
 		writeJSON(w, http.StatusTooManyRequests, apiError{Error: "AI 生成次数已达每小时上限，请 " + waitText(wait) + "后再试。模板生成不受限制。"})
 		return
 	}
 	if !a.aiDaily.take(a.cfg.AI.DailyLimit) {
+		a.aiLimit.refund(ip) // 没有实际调用，不占用个人额度
 		writeJSON(w, http.StatusTooManyRequests, apiError{Error: "今日全站 AI 额度已用完，明天 0 点（北京时间）恢复。模板生成不受限制。"})
 		return
 	}
@@ -241,9 +347,14 @@ func (a *app) handleAI(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	listing, err := a.ai.run(ctx, req)
 	if err != nil {
-		a.aiDaily.refund()
 		var ue *userError
-		if errors.As(err, &ue) {
+		isUserErr := errors.As(err, &ue)
+		// 模型因内容拒答（422）时照常计数，避免反复提交违规内容；其余失败不是用户的问题，退还额度
+		if !isUserErr || ue.status != http.StatusUnprocessableEntity {
+			a.aiDaily.refund()
+			a.aiLimit.refund(ip)
+		}
+		if isUserErr {
 			writeJSON(w, ue.status, apiError{Error: ue.msg})
 			return
 		}
@@ -264,14 +375,16 @@ func (a *app) adminAuthorized(w http.ResponseWriter, r *http.Request) bool {
 		return false
 	}
 	ip := a.clientIP(r)
+	// 先看是否已锁定：锁定期间不再比较口令，猜对了也不放行
+	if blocked, wait := a.adminLimit.blocked(ip); blocked {
+		writeJSON(w, http.StatusTooManyRequests, apiError{Error: "口令错误次数过多，请 " + waitText(wait) + "后再试。"})
+		return false
+	}
 	tok := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 	if subtle.ConstantTimeCompare([]byte(tok), []byte(a.cfg.AdminToken)) == 1 {
 		return true
 	}
-	if ok, wait := a.adminLimit.allow(ip); !ok {
-		writeJSON(w, http.StatusTooManyRequests, apiError{Error: "口令错误次数过多，请 " + waitText(wait) + "后再试。"})
-		return false
-	}
+	a.adminLimit.record(ip)
 	writeJSON(w, http.StatusUnauthorized, apiError{Error: "口令不正确。"})
 	return false
 }

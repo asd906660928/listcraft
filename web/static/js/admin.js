@@ -44,7 +44,9 @@ function stat(label, value) {
 }
 
 async function load() {
-  const [stats, msgs] = await Promise.all([api('/api/admin/stats'), api('/api/admin/messages?n=200')]);
+  // 先用一个请求验证口令，通过后再取留言：输错一次只记一次失败
+  const stats = await api('/api/admin/stats');
+  const msgs = await api('/api/admin/messages?n=200');
   const box = $('#admin-stats');
   box.textContent = '';
   box.append(

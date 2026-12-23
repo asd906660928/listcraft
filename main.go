@@ -10,10 +10,13 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/netip"
+	"net/url"
 	"os"
 	"os/signal"
 	"runtime/debug"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -27,10 +30,65 @@ type app struct {
 	notifier     *notifier
 	ai           *aiService
 	aiLimit      *limiter
+	aiCodeLimit  *limiter // AI 访问码输错次数
 	aiDaily      dailyCounter
 	contactLimit *limiter
-	adminLimit   *limiter
+	adminLimit   *limiter // 后台口令输错次数
+	proxies      []netip.Prefix
+	notifyWG     sync.WaitGroup // 正在发送的留言通知，停机时等它们发完
 	started      time.Time
+}
+
+func newApp(cfg Config) (*app, error) {
+	proxies, err := parseTrustedProxies(cfg.TrustedProxies)
+	if err != nil {
+		return nil, err
+	}
+	st, err := buildSite(cfg)
+	if err != nil {
+		return nil, err
+	}
+	store, err := newStore(cfg.DataDir, cfg.Limits.MessageMaxBytes)
+	if err != nil {
+		return nil, fmt.Errorf("数据目录不可用: %w", err)
+	}
+	a := &app{
+		cfg:          cfg,
+		site:         st,
+		store:        store,
+		notifier:     &notifier{cfg: cfg.Notify, client: &http.Client{Timeout: 15 * time.Second}},
+		aiLimit:      newLimiter(cfg.AI.PerIPPerHour, time.Hour),
+		aiCodeLimit:  newLimiter(10, time.Hour),
+		contactLimit: newLimiter(cfg.Limits.ContactPerIPPerHour, time.Hour),
+		adminLimit:   newLimiter(20, time.Hour),
+		proxies:      proxies,
+		started:      time.Now(),
+	}
+	if cfg.AIEnabled() {
+		a.ai = newAIService(cfg.AI)
+	}
+	return a, nil
+}
+
+func (a *app) close() {
+	for _, l := range []*limiter{a.aiLimit, a.aiCodeLimit, a.contactLimit, a.adminLimit} {
+		l.close()
+	}
+}
+
+// waitNotify 等待还没发完的留言通知，直到全部完成或 ctx 到期。
+func (a *app) waitNotify(ctx context.Context) error {
+	done := make(chan struct{})
+	go func() {
+		a.notifyWG.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 func main() {
@@ -51,28 +109,11 @@ func main() {
 		debug.SetMemoryLimit(int64(cfg.MemoryLimitMB) << 20)
 	}
 
-	st, err := buildSite(cfg)
+	a, err := newApp(cfg)
 	if err != nil {
 		log.Fatal(err)
 	}
-	store, err := newStore(cfg.DataDir, cfg.Limits.MessageMaxBytes)
-	if err != nil {
-		log.Fatalf("数据目录不可用: %v", err)
-	}
-
-	a := &app{
-		cfg:          cfg,
-		site:         st,
-		store:        store,
-		notifier:     &notifier{cfg: cfg.Notify, client: &http.Client{Timeout: 15 * time.Second}},
-		aiLimit:      newLimiter(cfg.AI.PerIPPerHour, time.Hour),
-		contactLimit: newLimiter(cfg.Limits.ContactPerIPPerHour, time.Hour),
-		adminLimit:   newLimiter(20, time.Hour),
-		started:      time.Now(),
-	}
-	if cfg.AIEnabled() {
-		a.ai = newAIService(cfg.AI)
-	}
+	defer a.close()
 
 	srv := &http.Server{
 		Addr:              cfg.Listen,
@@ -99,9 +140,18 @@ func main() {
 	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
 	<-stop
 	log.Print("正在关闭…")
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	// 总共最多 25 秒：先等请求处理完（最多 20 秒），剩下的时间留给还没发完的留言通知
+	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 	defer cancel()
-	srv.Shutdown(ctx)
+	httpCtx, cancelHTTP := context.WithTimeout(ctx, 20*time.Second)
+	defer cancelHTTP()
+	if err := srv.Shutdown(httpCtx); err != nil {
+		log.Printf("仍有请求未完成，强制关闭：%v", err)
+		srv.Close()
+	}
+	if err := a.waitNotify(ctx); err != nil {
+		log.Print("部分留言通知没有在停机前发完；留言本身已保存，可在后台查看。")
+	}
 }
 
 func (a *app) routes() http.Handler {
@@ -114,12 +164,34 @@ func (a *app) routes() http.Handler {
 		mux.Handle("GET /public/", http.StripPrefix("/public/", http.FileServer(publicFS{http.Dir(a.cfg.PublicDir)})))
 	}
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })
-	mux.HandleFunc("POST /api/contact", a.handleContact)
-	mux.HandleFunc("POST /api/ai", a.handleAI)
+	csrf := a.crossOriginProtection()
+	mux.Handle("POST /api/contact", csrf.Handler(http.HandlerFunc(a.handleContact)))
+	mux.Handle("POST /api/ai", csrf.Handler(http.HandlerFunc(a.handleAI)))
 	mux.HandleFunc("GET /api/admin/messages", a.handleAdminMessages)
 	mux.HandleFunc("GET /api/admin/stats", a.handleAdminStats)
 	mux.HandleFunc("GET /", a.handlePage)
 	return securityHeaders(mux)
+}
+
+// crossOriginProtection 拒绝其他网站的页面向写接口发起的请求（CSRF）。
+// 浏览器会带上 Sec-Fetch-Site 或 Origin；两者都没有的非浏览器请求不受影响。
+func (a *app) crossOriginProtection() *http.CrossOriginProtection {
+	p := http.NewCrossOriginProtection()
+	// 反向代理改写了 Host 时，用配置里的站点地址作为可信来源
+	if u, err := url.Parse(a.cfg.SiteURL); err == nil && u.Scheme != "" && u.Host != "" {
+		if err := p.AddTrustedOrigin(u.Scheme + "://" + u.Host); err != nil {
+			log.Printf("site_url 无法作为可信来源：%v", err)
+		}
+	}
+	p.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		const msg = "请求来自其他网站，已被拦截。请在本站页面上操作。"
+		if isJSONRequest(r) {
+			writeJSON(w, http.StatusForbidden, apiError{Error: msg})
+		} else {
+			a.contactFormResult(w, http.StatusForbidden, msg)
+		}
+	}))
+	return p
 }
 
 func (a *app) handleStatic(w http.ResponseWriter, r *http.Request) {

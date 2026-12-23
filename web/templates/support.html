@@ -111,6 +111,8 @@
         <svg viewBox="0 0 52 52" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><circle cx="26" cy="26" r="23"/><path d="M15 27l7 7 15-16" stroke-linecap="round" stroke-linejoin="round"/></svg>
         <h3>留言已发送</h3>
         <p>我们会通过你留下的邮箱或微信回复。{{.Cfg.Contact.ResponseTime}}</p>
+        <p class="sent-ref" id="sent-ref" hidden>留言编号：<span class="num" id="sent-id"></span></p>
+        <a class="btn btn-quiet btn-small" id="sent-again" href="#contact">再发一条留言</a>
       </div>
       <form id="contact-form" method="post" action="/api/contact">
         <div class="group">
@@ -136,7 +138,6 @@
         <div class="hp" aria-hidden="true">
           <label>网站<input name="website" tabindex="-1" autocomplete="off"></label>
         </div>
-        <input type="hidden" name="ts" value="">
         <div class="form-actions">
           <button class="btn btn-primary" type="submit" id="contact-submit">发送留言</button>
         </div>

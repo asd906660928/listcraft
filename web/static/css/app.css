@@ -1666,6 +1666,14 @@ img {
   font-size: 15px;
 }
 
+.sent .sent-ref {
+  margin-top: 6px;
+}
+
+.sent .btn {
+  margin-top: 18px;
+}
+
 .hp {
   position: absolute;
   left: -10000px;

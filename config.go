@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/netip"
 	"os"
 	"strconv"
 	"strings"
@@ -19,10 +20,13 @@ type Config struct {
 	DataDir       string `json:"data_dir"`        // 留言等数据的保存目录
 	PublicDir     string `json:"public_dir"`      // 自定义静态文件目录（例如微信二维码），以 /public/ 对外提供
 	AdminToken    string `json:"admin_token"`     // 后台口令；为空则关闭 /admin 数据接口
-	TrustProxy    bool   `json:"trust_proxy"`     // 是否信任本机反向代理传来的 X-Forwarded-For / X-Real-IP
+	TrustProxy    bool   `json:"trust_proxy"`     // 是否信任反向代理传来的 X-Forwarded-For / X-Real-IP
 	MemoryLimitMB int    `json:"memory_limit_mb"` // Go 运行时软内存上限（MB）
 	ICP           string `json:"icp"`             // ICP 备案号（国内服务器必填），显示在页脚
 	PoliceBeian   string `json:"police_beian"`    // 公安备案号（可选）
+
+	// 受信任的反向代理地址（CIDR 或单个 IP）。留空时只信任本机（127.0.0.1/8 和 ::1/128）
+	TrustedProxies []string `json:"trusted_proxies"`
 
 	Contact Contact  `json:"contact"`
 	AI      AIConfig `json:"ai"`
@@ -159,6 +163,28 @@ func envStr(dst *string, key string) {
 	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
 		*dst = v
 	}
+}
+
+// parseTrustedProxies 解析受信任代理列表；列表为空时返回本机回环地址。
+func parseTrustedProxies(list []string) ([]netip.Prefix, error) {
+	if len(list) == 0 {
+		list = []string{"127.0.0.1/8", "::1/128"}
+	}
+	out := make([]netip.Prefix, 0, len(list))
+	for _, v := range list {
+		v = strings.TrimSpace(v)
+		if p, err := netip.ParsePrefix(v); err == nil {
+			out = append(out, p.Masked())
+			continue
+		}
+		ip, err := netip.ParseAddr(v)
+		if err != nil {
+			return nil, fmt.Errorf("trusted_proxies 里的 %q 不是有效的 IP 或 CIDR", v)
+		}
+		ip = ip.Unmap()
+		out = append(out, netip.PrefixFrom(ip, ip.BitLen()))
+	}
+	return out, nil
 }
 
 func (c Config) AIEnabled() bool { return c.AI.APIKey != "" }

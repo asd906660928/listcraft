@@ -8,6 +8,7 @@
   "data_dir": "data",
   "public_dir": "public",
   "trust_proxy": true,
+  "trusted_proxies": [],
   "memory_limit_mb": 64,
   "icp": "",
   "police_beian": "",

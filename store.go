@@ -68,7 +68,11 @@ func (s *store) add(m Message) error {
 	line = append(line, '\n')
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if fi, err := os.Stat(s.path); err == nil && s.maxBytes > 0 && fi.Size()+int64(len(line)) > s.maxBytes {
+	var size int64
+	if fi, err := os.Stat(s.path); err == nil {
+		size = fi.Size()
+	}
+	if s.maxBytes > 0 && size+int64(len(line)) > s.maxBytes {
 		return errStoreFull
 	}
 	f, err := os.OpenFile(s.path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o640)

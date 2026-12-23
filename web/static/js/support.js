@@ -7,7 +7,8 @@ const sent = $('#sent');
 const msg = form.elements.message;
 const counter = $('#msg-count');
 
-form.elements.ts.value = String(Date.now());
+// 只记录“填写了多久”，不依赖访客电脑的时钟是否准确
+let openedAt = Date.now();
 
 const updateCount = () => {
   counter.textContent = `${[...msg.value].length} / 3000`;
@@ -30,12 +31,12 @@ function invalid(name, text) {
 form.addEventListener('submit', async (e) => {
   e.preventDefault();
   const data = readForm(form);
-  data.ts = Number(data.ts) || 0;
   if (!data.name.trim()) return invalid('name', '请填写称呼。');
   if (!data.email.trim() && !data.wechat.trim()) return invalid('email', '请至少留下邮箱或微信，方便我们回复你。');
   if (data.email.trim() && !form.elements.email.checkValidity()) return invalid('email', '邮箱格式不正确，请检查后重新填写。');
   if ([...data.message.trim()].length < 10) return invalid('message', '请把问题描述得具体一些（至少 10 个字）。');
 
+  data.elapsed_ms = Math.max(0, Date.now() - openedAt);
   submit.disabled = true;
   submit.textContent = '正在发送…';
   const { ok, data: res } = await postJSON('/api/contact', data);
@@ -48,8 +49,15 @@ form.addEventListener('submit', async (e) => {
   }
   form.reset();
   updateCount();
+  $('#sent-id').textContent = res.id || '';
+  $('#sent-ref').hidden = !res.id;
   sent.classList.add('show');
-  const p = sent.querySelector('p');
-  if (res.id) p.textContent += ` 留言编号：${res.id}`;
   sent.scrollIntoView({ behavior: 'smooth', block: 'center' });
+});
+
+// 链接本身指向 #contact，禁用 JavaScript 时也能回到表单
+$('#sent-again').addEventListener('click', () => {
+  sent.classList.remove('show');
+  openedAt = Date.now();
+  requestAnimationFrame(() => form.elements.name.focus());
 });
