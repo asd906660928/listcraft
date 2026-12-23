@@ -118,15 +118,13 @@ export function generateLocal(input) {
     bullets.push(truncateWords(`${head}: ${body}`, LIMITS.bullet));
   });
 
-  const specParts = [
-    material && `made of ${material}`,
-    size && `measures ${size}`,
-    color && `available in ${color}`,
-  ].filter(Boolean);
+  // 只用卖家填写过的事实补足五点；没有资料就少写一条，不编造包装内容和售后承诺
+  const specParts = [size && `size ${size}`, material && `material ${material}`, color && `color ${color}`].filter(Boolean);
   const fillers = [];
-  if (specParts.length) fillers.push(`Specifications: ${sentence(listJoin(specParts))}`);
+  if (specParts.length) fillers.push(`Specifications: ${sentence(specParts.join(', '))}`);
   if (uses.length) fillers.push(`Versatile Use: Suitable for ${listJoin(uses.slice(0, 5))}, a practical choice at home, at work and on the go`);
-  fillers.push(`What You Get: ${pkg ? sentence(pkg) : `${qty > 1 ? qty : 1} x ${product}`}, plus responsive customer support if you have any questions`);
+  if (pkg) fillers.push(`What You Get: ${sentence(pkg)}`);
+  else if (qty > 1 && product) fillers.push(`What You Get: ${qty} x ${product}`);
   for (const f of fillers) {
     if (bullets.length >= LIMITS.bullets) break;
     bullets.push(truncateWords(f, LIMITS.bullet));
@@ -134,8 +132,12 @@ export function generateLocal(input) {
 
   // ---------- 产品描述 ----------
   const paras = [];
-  const intro = `${brand ? brand + ' ' : ''}${product} ${uses.length ? `is made for ${listJoin(uses.slice(0, 4))}` : 'is designed for everyday use'}.`;
-  paras.push(features[0] ? `${intro} ${sentence(features[0].body || features[0].head)}.` : intro);
+  // 没有产品名称时不写介绍句（会缺主语），直接从第一条卖点开始
+  const intro = product
+    ? `${brand ? brand + ' ' : ''}${product} ${uses.length ? `is made for ${listJoin(uses.slice(0, 4))}` : 'is designed for everyday use'}.`
+    : '';
+  const lead = features[0] ? `${sentence(features[0].body || features[0].head)}.` : '';
+  if (intro || lead) paras.push([intro, lead].filter(Boolean).join(' '));
   if (features.length > 1) {
     paras.push(features.slice(1).map((f) => `${titleCase(f.head, brandWords)}: ${sentence(f.body || f.head)}.`).join('\n'));
   }
@@ -146,7 +148,7 @@ export function generateLocal(input) {
     qty > 1 && `Quantity: ${qty} pack`,
   ].filter(Boolean);
   if (specLines.length) paras.push('Specifications\n' + specLines.join('\n'));
-  paras.push(`Package includes: ${pkg || `${qty > 1 ? qty : 1} x ${product}`}.`);
+  if (pkg) paras.push(`Package includes: ${pkg.replace(/[.。\s]+$/, '')}.`);
   const description = truncateWords(paras.join('\n\n'), LIMITS.description);
 
   // ---------- 后台搜索词 ----------
@@ -165,8 +167,10 @@ export function generateLocal(input) {
   // ---------- 给卖家的提示 ----------
   const allInput = [input.brand, input.product, input.keywords, input.features, input.material, input.size, input.color, input.audience, input.package].join(' ');
   if (CJK.test(allInput)) notes.push('检测到中文内容。模板生成不会翻译，请把产品信息改成英文后再生成，或使用 AI 生成。');
+  if (!product) notes.push('没有填写产品名称和关键词，标题和描述里缺少“这是什么产品”。请补充产品名称后重新生成。');
   if (!kw.length) notes.push('没有填写关键词，标题和后台搜索词会比较单薄。建议先在前台搜索框或广告报告里找 3–5 个核心词。');
   if (features.length < 3) notes.push(`只填写了 ${features.length} 条卖点，五点里有几条是通用句式，建议补充更具体的卖点。`);
+  if (!pkg) notes.push('没有填写包装清单，描述里没有写包装内容，建议补充。');
   if (bytes(search_terms) < 120) notes.push('后台搜索词还有空位，可以在“其他搜索词”里补充同义词、别称、使用场景和目标人群。');
   notes.push('模板生成只是初稿：请逐条核对参数，并把通用句式改成你产品独有的说法。');
 

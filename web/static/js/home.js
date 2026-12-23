@@ -1,6 +1,6 @@
 // 首页的标题标尺：实时显示长度、手机端可见部分和检查结果。
-import { CLEAN_LABEL, LIMITS, chars, checkTitle, countIssues, grade, makeContext, scoreIssues } from './rules.js';
-import { $, autosize, debounce, store, toast } from './core.js';
+import { CLEAN_LABEL, LIMITS, chars, checkTitle, countIssues, grade, makeContext, mobileTitle, scoreIssues } from './rules.js';
+import { $, autosize, debounce, store, toast, watchAutosize } from './core.js';
 
 const input = $('#ruler-input');
 const fill = $('#ruler-fill');
@@ -19,8 +19,7 @@ function update() {
   fill.style.width = Math.min(100, (n / LIMITS.title) * 100) + '%';
   fill.classList.toggle('over', n > LIMITS.title);
   count.textContent = `${n} / ${LIMITS.title} 字符`;
-  const visible = [...t].slice(0, LIMITS.titleMobile).join('');
-  preview.textContent = n > LIMITS.titleMobile ? visible.trimEnd() + '…' : t || '（空）';
+  preview.textContent = mobileTitle(t) || '（空）';
 
   const issues = checkTitle(t, ctx);
   const score = t.trim() ? scoreIssues(issues) : null;
@@ -55,5 +54,6 @@ $('#ruler-open').addEventListener('click', (e) => {
   store.set('lc:opt-listing', { ...store.get('lc:opt-listing', {}), title: input.value });
 });
 
+watchAutosize(input.parentElement);
 autosize(input);
 update();

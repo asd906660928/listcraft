@@ -10,29 +10,33 @@
   </div>
 
   <div class="tool-grid single">
-    <section aria-label="Listing 内容与检查结果">
-      <div class="panel" id="opt-editor"></div>
-    </section>
+    <div class="opt-main">
+      <div class="opt-bar">
+        <label class="opt-market"><span>站点</span>
+          <select name="marketplace" form="opt-form">
+            <option value="US">美国</option>
+            <option value="CA">加拿大</option>
+            <option value="UK">英国</option>
+            <option value="AU">澳大利亚</option>
+            <option value="DE">德国</option>
+            <option value="FR">法国</option>
+            <option value="IT">意大利</option>
+            <option value="ES">西班牙</option>
+            <option value="MX">墨西哥</option>
+            <option value="JP">日本</option>
+          </select>
+        </label>
+        <button class="btn btn-plain" type="button" id="opt-sample">填入示例</button>
+        <button class="btn btn-plain" type="button" id="opt-clear">清空</button>
+      </div>
+      <section class="panel" id="opt-editor" aria-label="Listing 内容与检查结果"></section>
+    </div>
 
     <aside class="sticky">
       <form id="opt-form" novalidate>
-        <fieldset class="group">
-          <legend>检查设置</legend>
+        <details class="group fold" id="opt-settings">
+          <summary>检查设置 <small>品牌、关键词{{if .AccessCode}}、访问码{{end}}</small></summary>
           <div class="group-body">
-            <label class="row"><span>站点</span>
-              <select name="marketplace">
-                <option value="US">美国</option>
-                <option value="CA">加拿大</option>
-                <option value="UK">英国</option>
-                <option value="AU">澳大利亚</option>
-                <option value="DE">德国</option>
-                <option value="FR">法国</option>
-                <option value="IT">意大利</option>
-                <option value="ES">西班牙</option>
-                <option value="MX">墨西哥</option>
-                <option value="JP">日本</option>
-              </select>
-            </label>
             <label class="row"><span>品牌</span><input name="brand" autocomplete="off" placeholder="选填" maxlength="80"></label>
             <label class="row stack"><span>目标关键词 <small>选填</small></span>
               <textarea name="keywords" rows="3" placeholder="insulated water bottle, 32 oz water bottle"></textarea>
@@ -42,16 +46,15 @@
             {{end}}
           </div>
           <p class="group-foot">填了品牌和关键词，会多检查品牌位置、关键词覆盖和搜索词里的品牌词。</p>
-        </fieldset>
-        <div class="form-actions">
-          {{if .AI}}<button class="btn btn-primary" type="button" id="opt-ai">交给 AI 改写</button>{{end}}
-          <button class="btn btn-plain" type="button" id="opt-sample">填入示例</button>
-          <button class="btn btn-plain" type="button" id="opt-clear">清空</button>
-        </div>
-        <p class="form-error" id="opt-error" role="alert" hidden></p>
+        </details>
       </form>
 
-      <div class="side-card side-gap">
+      <div class="opt-actions">
+        {{if .AI}}<div class="form-actions"><button class="btn btn-primary" type="button" id="opt-ai">交给 AI 改写</button></div>{{end}}
+        <p class="form-error" id="opt-error" role="alert" hidden></p>
+      </div>
+
+      <div class="side-card">
         <h2>怎么看结果</h2>
         <ul>
           <li><b>必须修改</b>：违反平台规则，可能导致审核不通过或商品被隐藏。</li>

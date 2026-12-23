@@ -25,6 +25,7 @@ const editor = new ListingEditor(editorRoot, {
   },
   onChange: (l) => store.set(RESULT_KEY, { ...l, notes: editor.notes }),
   actions: [
+    { label: '返回修改资料', onClick: backToForm },
     {
       label: '在检查工具中打开',
       onClick: () => {
@@ -46,9 +47,19 @@ function showResult(listing, { scroll = true } = {}) {
   editorRoot.hidden = false;
   editor.set(listing);
   store.set(RESULT_KEY, listing);
-  if (scroll && window.matchMedia('(max-width: 980px)').matches) {
-    editorRoot.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  }
+  if (scroll) editor.reveal();
+}
+
+function backToForm() {
+  form.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  form.elements.product.focus({ preventScroll: true });
+}
+
+// 有内容的选填分组展开，没有内容的收起
+function openFilled() {
+  $$('details.fold', form).forEach((d) => {
+    d.open = $$('input, textarea', d).some((n) => n.value.trim());
+  });
 }
 
 // ---------- 生成方式切换 ----------
@@ -63,7 +74,10 @@ function applyMode() {
     }
   });
   const market = form.elements.marketplace;
-  if (!ai && !ENGLISH_MARKETS.has(market.value)) market.value = 'US';
+  if (!ai && !ENGLISH_MARKETS.has(market.value)) {
+    market.value = 'US';
+    toast('模板生成只支持英语站点，已切换到美国站', 4000);
+  }
   if (hint) {
     hint.textContent = ai
       ? 'AI 生成：可以用中文填写，按所选站点的语言输出，通常需要 20–60 秒。'
@@ -80,14 +94,17 @@ function countFeatures() {
 // ---------- 草稿 ----------
 
 const saveDraft = debounce(() => store.set(FORM_KEY, pick(readForm(form), DRAFT_FIELDS.generate)), 300);
-form.addEventListener('input', () => {
+const CONTEXT_FIELDS = new Set(['marketplace', 'brand', 'keywords']);
+form.addEventListener('input', (e) => {
+  if (!editorRoot.hidden && CONTEXT_FIELDS.has(e.target.name)) editor.recheck();
   saveDraft();
   countFeatures();
   showError(errorEl, '');
   $$('.row.invalid', form).forEach((r) => r.classList.remove('invalid'));
 });
 form.addEventListener('change', (e) => {
-  if (e.target.name === 'mode') applyMode();
+  if (e.target.name === 'mode') applyMode(); // 可能会改动站点
+  if (!editorRoot.hidden) editor.recheck();
   saveDraft();
 });
 
@@ -95,12 +112,15 @@ const draft = loadDraft(FORM_KEY, DRAFT_FIELDS.generate);
 if (draft) fillForm(form, draft);
 applyMode();
 countFeatures();
+openFilled();
 const last = store.get(RESULT_KEY);
 if (last && (last.title || (last.bullets || []).some(Boolean))) showResult(last, { scroll: false });
 
 $('#gen-sample').addEventListener('click', () => {
   fillForm(form, SAMPLE);
   countFeatures();
+  openFilled();
+  if (!editorRoot.hidden) editor.recheck();
   saveDraft();
   toast('已填入示例，点“生成 Listing”看看结果');
 });
@@ -114,6 +134,7 @@ $('#gen-clear').addEventListener('click', () => {
   if (AI_ON) fillForm(form, { mode: keepMode });
   applyMode();
   countFeatures();
+  openFilled();
   store.del(FORM_KEY);
   store.del(RESULT_KEY);
   editor.set({});
@@ -155,7 +176,7 @@ form.addEventListener('submit', async (e) => {
       return;
     }
     showResult(generateLocal(data));
-    toast('已生成，可以直接在右侧修改');
+    toast('已生成，可以直接修改');
     return;
   }
 
@@ -178,7 +199,7 @@ form.addEventListener('submit', async (e) => {
       return;
     }
     showResult(res.listing);
-    toast('AI 已生成，可以直接在右侧修改');
+    toast('AI 已生成，可以直接修改');
   } catch {
     showError(errorEl, '等待时间过长，已停止。请稍后再试，或减少输入内容。');
   } finally {

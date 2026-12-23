@@ -635,6 +635,47 @@ export function tone(score, counts = {}) {
   return score >= 90 && !counts.error && !counts.verify ? 'good' : 'mid';
 }
 
+// 手机端搜索结果里大约能看到的标题部分
+export function mobileTitle(title) {
+  const cs = [...(title || '')];
+  return cs.length > LIMITS.titleMobile ? cs.slice(0, LIMITS.titleMobile).join('').trimEnd() + '…' : cs.join('');
+}
+
+// 一键修复的执行顺序。不含截断类修复：它们会删内容，需要逐个确认。
+const FIX_ORDER = [
+  'punct', 'lower', 'dedupe', 'stopwords', 'titleWords', 'brand', 'html', 'forbidden', 'symbols', 'spaces',
+  'endPunct', 'capStart', 'caps', 'titlecase',
+];
+
+/** 批量执行所有不删减正文的修复，返回新的 Listing 和修复的处数；不修改传入的对象。 */
+export function fixAll(listing, ctx) {
+  const l = { ...listing, bullets: [...(listing.bullets || [])] };
+  let count = 0;
+  const apply = (issues, fix, value, save) => {
+    if (!issues.some((i) => i.fix === fix)) return;
+    const next = FIXES[fix](value, { ...ctx, title: l.title || '' });
+    if (next === value || !next.trim()) return; // 不会把整栏清空
+    save(next);
+    count += 1;
+  };
+  for (let pass = 0; pass < 3; pass += 1) {
+    const before = count;
+    for (const fix of FIX_ORDER) {
+      const r = checkListing(l, ctx);
+      for (const f of ['title', 'description']) apply(r[f], fix, l[f] || '', (v) => (l[f] = v));
+      r.bullets.perBullet.forEach((issues, i) => apply(issues, fix, l.bullets[i], (v) => (l.bullets[i] = v)));
+      apply(r.search, fix, l.search_terms || '', (v) => (l.search_terms = v));
+    }
+    if (count === before) break; // 前面的修复可能带出新的可修复项，所以重复到没有变化为止
+  }
+  return { listing: l, count };
+}
+
+export function hasBatchFix(result) {
+  const all = [...result.title, ...result.bullets.perBullet.flat(), ...result.description, ...result.search];
+  return all.some((i) => FIX_ORDER.includes(i.fix));
+}
+
 // 给 AI 改写用：把问题整理成简短的文字清单
 export function issueSummary(result) {
   const lines = [];

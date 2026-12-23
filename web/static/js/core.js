@@ -40,6 +40,22 @@ export function autosize(el) {
   el.style.height = el.scrollHeight + 2 + 'px';
 }
 
+// 容器宽度变化（旋转屏幕、缩放窗口、从隐藏变为显示）后重算文本框高度，避免内容被截断。
+export function watchAutosize(root) {
+  const run = debounce(() => $$('textarea', root).forEach(autosize), 80);
+  if (typeof ResizeObserver === 'undefined') {
+    window.addEventListener('resize', run);
+    return;
+  }
+  let width = 0;
+  new ResizeObserver(([entry]) => {
+    const w = Math.round(entry.contentRect.width);
+    if (!w || w === width) return; // 只关心宽度，高度变化是 autosize 自己引起的
+    width = w;
+    run();
+  }).observe(root);
+}
+
 export const store = {
   get(key, fallback = null) {
     try {

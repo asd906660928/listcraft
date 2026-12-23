@@ -85,10 +85,6 @@ h1, h2, h3, h4 {
   text-wrap: balance;
 }
 
-p {
-  text-wrap: pretty;
-}
-
 .nowrap {
   display: inline-block;
   white-space: nowrap;
@@ -96,6 +92,7 @@ p {
 
 p {
   margin: 0 0 1em;
+  text-wrap: pretty;
 }
 
 a {
@@ -345,23 +342,13 @@ img {
   color: var(--ink);
 }
 
+.btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
 .btn-quiet:hover {
   background: color-mix(in srgb, var(--ink) 12%, transparent);
-}
-
-.spinner {
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  border: 2px solid currentColor;
-  border-right-color: transparent;
-  animation: spin 0.8s linear infinite;
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
 }
 
 /* ---------- 首页 ---------- */
@@ -846,6 +833,139 @@ img {
   }
 }
 
+/* 检查页：站点在编辑器上方；窄屏时顺序为 站点 → 检查设置 → 编辑器 → AI 改写 → 说明 */
+.opt-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px 18px;
+  padding: 0 20px;
+  margin-bottom: 16px;
+  min-height: 50px;
+  background: var(--field);
+  border-radius: var(--r-group);
+}
+
+.opt-market {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-right: auto;
+  font-size: 15px;
+}
+
+.opt-market select {
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink);
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+  border: 0;
+  border-radius: 9px;
+  padding: 7px 12px;
+  cursor: pointer;
+}
+
+.opt-bar .btn {
+  font-size: 15px;
+}
+
+.opt-actions {
+  margin-bottom: 26px;
+}
+
+.opt-actions:not(:has(.form-actions, .form-error:not([hidden]))) {
+  display: none;
+}
+
+@media (max-width: 980px) {
+  .tool-grid.single {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+  }
+  .tool-grid.single > .opt-main,
+  .tool-grid.single > aside {
+    display: contents;
+  }
+  .opt-bar {
+    order: 1;
+    padding: 0 16px;
+    margin-bottom: 12px;
+  }
+  #opt-form {
+    order: 2;
+  }
+  #opt-form .group {
+    margin-bottom: 16px;
+  }
+  #opt-editor {
+    order: 3;
+    margin-bottom: 20px;
+  }
+  .opt-actions {
+    order: 4;
+  }
+  .tool-grid.single .side-card {
+    order: 5;
+  }
+}
+
+/* 可折叠的选填分组 */
+.fold > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 46px;
+  padding: 0 16px;
+  background: var(--field);
+  border-radius: var(--r-group);
+  font-size: 15px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.fold > summary::-webkit-details-marker {
+  display: none;
+}
+
+.fold > summary small {
+  color: var(--graphite);
+  font-size: 13px;
+}
+
+.fold > summary::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  margin-left: auto;
+  flex: none;
+  border-right: 2px solid var(--graphite);
+  border-bottom: 2px solid var(--graphite);
+  transform: translateY(-2px) rotate(45deg);
+  transition: transform 0.2s;
+}
+
+.fold[open] > summary::after {
+  transform: translateY(2px) rotate(225deg);
+}
+
+.fold[open] > .group-body {
+  margin-top: 8px;
+}
+
+.form-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.form-top .mode-hint {
+  margin: 5px 0 0;
+}
+
 /* 分段控件 */
 .segmented {
   display: inline-grid;
@@ -1076,19 +1196,20 @@ img {
   font-size: 15px;
 }
 
-.loading {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  padding: 72px 24px;
-  color: var(--graphite);
+.summary:focus {
+  outline: none;
+}
+
+#gen-form,
+#gen-editor,
+#opt-editor {
+  scroll-margin-top: 72px;
 }
 
 .summary {
   display: grid;
-  grid-template-columns: auto 1fr auto;
-  gap: 6px 24px;
+  grid-template-columns: auto 1fr;
+  gap: 16px 24px;
   align-items: center;
   padding-bottom: 22px;
   margin-bottom: 8px;
@@ -1145,20 +1266,13 @@ img {
 }
 
 .summary-actions {
+  grid-column: 1 / -1;
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  justify-content: flex-end;
 }
 
 @media (max-width: 640px) {
-  .summary {
-    grid-template-columns: auto 1fr;
-  }
-  .summary-actions {
-    grid-column: 1 / -1;
-    justify-content: flex-start;
-  }
   .panel {
     padding: 20px;
   }
@@ -1168,7 +1282,7 @@ img {
   grid-column: 1 / -1;
   font-size: 14px;
   color: var(--graphite);
-  margin: 14px 0 0;
+  margin: 0;
 }
 
 .ask {
@@ -1260,7 +1374,8 @@ img {
   padding: 10px 12px;
   resize: vertical;
   min-height: 48px;
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto; /* 高度由脚本自适应；手动拖小或脚本没来得及算时仍可滚动，不会遮住内容 */
 }
 
 .field textarea:focus {
@@ -1279,16 +1394,46 @@ img {
 
 .bullet-head {
   display: flex;
-  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
   font-size: 12px;
   color: var(--graphite);
   margin-bottom: 4px;
   font-variant-numeric: tabular-nums;
 }
 
+.bullet-head .btn {
+  min-height: 26px;
+  padding: 2px 0;
+  font-size: 12px;
+}
+
+.bullet-head > span:nth-child(2) {
+  margin-left: auto;
+}
+
 .bullet-head .over {
   color: var(--fail);
   font-weight: 600;
+}
+
+.mobile-title {
+  margin-top: 12px;
+  font-size: 12px;
+  color: var(--graphite);
+}
+
+.mobile-title .phone {
+  display: block;
+  max-width: 360px;
+  margin-top: 4px;
+  padding: 8px 12px;
+  border: 1px solid var(--hairline);
+  border-radius: 10px;
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
 }
 
 .meter {
@@ -1368,12 +1513,6 @@ img {
 
 .issues .fix:hover {
   text-decoration: underline;
-}
-
-.pass-line {
-  color: var(--pass);
-  font-size: 14px;
-  margin: 8px 0 0;
 }
 
 .checks {

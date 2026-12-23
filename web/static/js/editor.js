@@ -1,6 +1,6 @@
 // 可编辑的 Listing 面板：边改边检查，生成页和检查页共用。
-import { CLEAN_LABEL, FIXES, LIMITS, TRIM_FIXES, bytes, chars, checkListing, getLimits, grade, makeContext, scopeNote, tone } from './rules.js';
-import { $, $$, autosize, copyText, debounce, download, stamp, toast } from './core.js';
+import { CLEAN_LABEL, FIXES, LIMITS, TRIM_FIXES, bytes, chars, checkListing, fixAll, getLimits, grade, hasBatchFix, makeContext, mobileTitle, scopeNote, tone } from './rules.js';
+import { $, $$, autosize, copyText, debounce, download, stamp, toast, watchAutosize } from './core.js';
 
 const SEV_LABEL = { error: '必须修改', warn: '建议修改', info: '提示' };
 const MAX_HISTORY = 20;
@@ -59,7 +59,7 @@ export class ListingEditor {
     const ph = this.opts.placeholders;
     this.root.textContent = '';
 
-    // 总分
+    // 格式评分
     this.scoreEl = el('div', { class: 'score', 'aria-live': 'polite' }, '–');
     const scoreBox = el('div', { class: 'score-box' }, this.scoreEl, el('span', { text: '格式评分' }));
     this.gradeEl = el('strong');
@@ -73,13 +73,14 @@ export class ListingEditor {
     };
     this.undoBtn = mkBtn('撤销', () => this.undo());
     this.undoBtn.disabled = true;
+    this.fixAllBtn = mkBtn('一键修复格式项', () => this.applyAllFixes());
     mkBtn('复制全部', async () => toast((await copyText(listingText(this.get()))) ? '已复制全部内容' : '复制失败，请手动选择文字复制'));
     mkBtn('下载 .txt', () => download(`listing-${stamp()}.txt`, listingText(this.get())));
     this.extra = {};
     for (const a of this.opts.actions || []) this.extra[a.id || a.label] = mkBtn(a.label, a.onClick, a.id);
     this.coverageEl = el('p', { class: 'coverage', hidden: true });
     this.scopeEl = el('p', { class: 'coverage scope', hidden: true });
-    this.summaryEl = el('div', { class: 'summary' }, scoreBox, el('div', { class: 'summary-text' }, this.gradeEl, this.countsEl), actions, this.coverageEl, this.scopeEl);
+    this.summaryEl = el('div', { class: 'summary', tabindex: '-1' }, scoreBox, el('div', { class: 'summary-text' }, this.gradeEl, this.countsEl), actions, this.coverageEl, this.scopeEl);
     this.root.append(this.summaryEl);
 
     this.notesEl = el('div', { class: 'notes', hidden: true }, el('h3', { text: '给你的提示' }), el('ul'));
@@ -101,11 +102,14 @@ export class ListingEditor {
     };
 
     field('title', '标题', 2, '粘贴商品标题');
+    this.mobileEl = el('span', { class: 'phone' });
+    this.mobileRow = el('div', { class: 'mobile-title', hidden: true }, el('span', { text: '手机搜索结果里大约显示：' }), this.mobileEl);
+    this.fields.title.issues.before(this.mobileRow);
 
     // 五点
     const bulletsWrap = el('div');
     const overall = el('ul', { class: 'issues' });
-    const bCopy = el('button', { type: 'button', class: 'btn btn-plain btn-small', text: '复制' });
+    const bCopy = el('button', { type: 'button', class: 'btn btn-plain btn-small', text: '复制全部五点' });
     bCopy.addEventListener('click', async () => toast((await copyText(this.get().bullets.filter(Boolean).join('\n'))) ? '已复制五点描述' : '复制失败'));
     this.bullets = [];
     for (let i = 0; i < LIMITS.bullets; i++) {
@@ -113,7 +117,12 @@ export class ListingEditor {
       const count = el('span');
       const meter = el('div', { class: 'meter', 'aria-hidden': 'true' }, el('i'));
       const issues = el('ul', { class: 'issues' });
-      bulletsWrap.append(el('div', { class: 'bullet' }, el('div', { class: 'bullet-head' }, el('span', { text: `第 ${i + 1} 条` }), count), ta, meter, issues));
+      const copy = el('button', { type: 'button', class: 'btn btn-plain btn-small', 'aria-label': `复制第 ${i + 1} 条`, text: '复制' });
+      copy.addEventListener('click', async () => {
+        if (!ta.value.trim()) toast(`第 ${i + 1} 条还没有内容`);
+        else toast((await copyText(ta.value)) ? `已复制第 ${i + 1} 条` : '复制失败，请手动选择文字复制');
+      });
+      bulletsWrap.append(el('div', { class: 'bullet' }, el('div', { class: 'bullet-head' }, el('span', { text: `第 ${i + 1} 条` }), count, copy), ta, meter, issues));
       ta.dataset.index = i;
       ta.addEventListener('paste', (e) => this.onBulletPaste(e, i));
       this.bullets.push({ ta, count, meter: meter.firstChild, issues });
@@ -131,6 +140,7 @@ export class ListingEditor {
         this.debounced();
       }
     });
+    watchAutosize(this.root);
     // 程序改过内容后浏览器自带的 Ctrl+Z 会失效，所以把之后的第一次手动输入也记成一步
     this.root.addEventListener('beforeinput', (e) => {
       if (e.target.tagName === 'TEXTAREA' && this.history.length && !this.typing) {
@@ -216,19 +226,62 @@ export class ListingEditor {
     ta.focus({ preventScroll: true });
   }
 
+  // 在某一条里粘贴多行时，自动拆到后面几条。会覆盖已有内容或放不下时，先问用户怎么处理。
   onBulletPaste(e, i) {
     const text = e.clipboardData?.getData('text') || '';
-    const lines = text.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+    const lines = text.split(/\r?\n/).map((s) => s.trim().replace(/^(?:[-*•·]|\d+[.)、])\s*/, '')).filter(Boolean);
     if (lines.length < 2) return;
     e.preventDefault();
-    this.snapshot('拆分粘贴的五点');
-    lines.slice(0, LIMITS.bullets - i).forEach((line, k) => {
-      const ta = this.bullets[i + k].ta;
-      ta.value = line.replace(/^\s*(?:[-*•·]|\d+[.)、])\s*/, '');
+
+    const { ta, issues } = this.bullets[i];
+    const [selStart, selEnd] = [ta.selectionStart, ta.selectionEnd];
+    const room = LIMITS.bullets - i;
+    const extra = lines.length - room;
+    const fill = (rows, msg) => {
+      this.snapshot('拆分粘贴的五点');
+      rows.forEach((line, k) => {
+        this.bullets[i + k].ta.value = line;
+        autosize(this.bullets[i + k].ta);
+      });
+      this.commit();
+      toast(msg);
+    };
+    const kept = lines.slice(0, room);
+    // 当前这条如果没有全选，也算会被覆盖的内容
+    const hit = this.bullets.slice(i, i + kept.length)
+      .map((b, k) => ({ n: i + k + 1, used: b.ta.value.trim() && !(k === 0 && selStart === 0 && selEnd === b.ta.value.length) }))
+      .filter((x) => x.used)
+      .map((x) => x.n);
+    if (extra <= 0 && !hit.length) {
+      fill(kept, `已拆分为 ${kept.length} 条`);
+      return;
+    }
+
+    const why = [];
+    if (hit.length) why.push(`会覆盖第 ${hit.join('、')} 条已有的内容`);
+    if (extra > 0) why.push(`从第 ${i + 1} 条起只放得下 ${room} 行，多出 ${extra} 行`);
+    const choices = [];
+    if (extra > 0) {
+      const merged = [...lines.slice(0, room - 1), lines.slice(room - 1).join(' ')];
+      choices.push([`多余的合并到第 ${LIMITS.bullets} 条`, () => fill(merged, `已拆分，多出的 ${extra} 行合并到第 ${LIMITS.bullets} 条`), true]);
+      choices.push([`只用前 ${room} 行`, () => fill(kept, `已拆分为 ${room} 条，舍去 ${extra} 行`)]);
+    } else {
+      choices.push(['替换这些条目', () => fill(kept, `已拆分为 ${kept.length} 条`), true]);
+    }
+    choices.push(['不拆分，原样粘贴', () => {
+      this.snapshot('粘贴');
+      ta.setRangeText(text, selStart, selEnd, 'end');
       autosize(ta);
-    });
-    this.debounced();
-    toast(`已拆分为 ${Math.min(lines.length, LIMITS.bullets - i)} 条`);
+      this.commit();
+      ta.focus();
+    }]);
+    this.ask(issues, `粘贴了 ${lines.length} 行，${why.join('；')}。要怎么处理？`, choices);
+  }
+
+  // 程序修改内容后：重新检查并保存
+  commit() {
+    this.recheck();
+    this.opts.onChange?.(this.get());
   }
 
   get() {
@@ -284,8 +337,7 @@ export class ListingEditor {
       this.snapshot('修复');
       target.ta.value = after;
       autosize(target.ta);
-      this.recheck();
-      this.opts.onChange?.(this.get());
+      this.commit();
       toast('已修复，可以点“撤销”恢复');
     };
     if (!TRIM_FIXES.has(fix)) {
@@ -294,6 +346,27 @@ export class ListingEditor {
     }
     const cut = removedTail(before, after);
     this.ask(target.issues, `将删掉末尾 ${chars(cut)} 个字符：“${preview(cut)}”`, [['确认删减', apply, true], ['取消']]);
+  }
+
+  applyAllFixes() {
+    const { listing, count } = fixAll(this.get(), this.context());
+    if (!count) {
+      toast('没有可以自动修复的格式项');
+      return;
+    }
+    this.snapshot('一键修复');
+    this.set({ ...listing, notes: this.notes });
+    this.opts.onChange?.(this.get());
+    toast(`已修复 ${count} 处，可以点“撤销”恢复`);
+  }
+
+  // 滚动到结果顶部并把焦点放到摘要上；摘要已经在视口里时不滚动
+  reveal() {
+    const { top } = this.root.getBoundingClientRect();
+    if (top < 56 || top > window.innerHeight * 0.7) {
+      this.root.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+    this.summaryEl.focus({ preventScroll: true });
   }
 
   renderIssues(ul, list, field, index) {
@@ -318,6 +391,8 @@ export class ListingEditor {
     const l = this.get();
     const ctx = this.context();
     const r = checkListing(l, ctx);
+    // 什么都没填时不报“还没有填写”，等用户开始输入后再提示缺少的部分
+    const show = (list) => (r.empty ? [] : list);
 
     // 标题
     const tn = chars(l.title);
@@ -325,7 +400,9 @@ export class ListingEditor {
     t.count.textContent = `${fmt(tn)} / ${LIMITS.title}`;
     t.count.classList.toggle('over', tn > LIMITS.title);
     this.meter(t.meter, tn, LIMITS.title, LIMITS.title);
-    this.renderIssues(t.issues, r.title, 'title');
+    this.mobileRow.hidden = tn <= LIMITS.titleMobile;
+    this.mobileEl.textContent = mobileTitle(l.title);
+    this.renderIssues(t.issues, show(r.title), 'title');
 
     // 五点
     this.bullets.forEach((b, i) => {
@@ -337,7 +414,7 @@ export class ListingEditor {
     });
     const filled = l.bullets.filter((b) => b.trim()).length;
     $('[data-field="bullets"] .field-head .count', this.root).textContent = `${filled} / ${LIMITS.bullets} 条`;
-    this.renderIssues(this.bulletOverall, r.bullets.overall, 'bullets');
+    this.renderIssues(this.bulletOverall, show(r.bullets.overall), 'bullets');
 
     // 描述
     const dn = chars(l.description);
@@ -345,7 +422,7 @@ export class ListingEditor {
     d.count.textContent = `${fmt(dn)} / ${fmt(LIMITS.description)}`;
     d.count.classList.toggle('over', dn > LIMITS.description);
     this.meter(d.meter, dn, LIMITS.description, LIMITS.description);
-    this.renderIssues(d.issues, r.description, 'description');
+    this.renderIssues(d.issues, show(r.description), 'description');
 
     // 搜索词
     const maxBytes = getLimits(ctx.marketplace).searchBytes;
@@ -354,9 +431,9 @@ export class ListingEditor {
     s.count.textContent = `${sb} / ${maxBytes} 字节`;
     s.count.classList.toggle('over', sb > maxBytes);
     this.meter(s.meter, sb, maxBytes, maxBytes);
-    this.renderIssues(s.issues, r.search, 'search_terms');
+    this.renderIssues(s.issues, show(r.search), 'search_terms');
 
-    // 总分
+    // 格式评分
     if (r.empty) {
       this.scoreEl.textContent = '–';
       this.scoreEl.className = 'score';
@@ -384,6 +461,7 @@ export class ListingEditor {
     this.scopeEl.textContent = note;
     this.coverageEl.hidden = !r.coverage.length;
     this.coverageEl.textContent = r.coverage.length ? `这些关键词还没有出现在标题、五点或搜索词里：${r.coverage.join('、')}` : '';
+    this.fixAllBtn.disabled = !hasBatchFix(r);
     this.result = r;
     return r;
   }

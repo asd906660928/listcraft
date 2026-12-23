@@ -2,8 +2,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  CLEAN_LABEL, FIXES, RULE_META, brandRanges, bytes, checkListing, checkSearchTerms, checkTitle, countIssues,
-  getLimits, grade, makeContext, scopeNote, scoreIssues, titleCase, tone, trimToBytes, words,
+  CLEAN_LABEL, FIXES, RULE_META, brandRanges, bytes, checkListing, checkSearchTerms, checkTitle, countIssues, fixAll,
+  getLimits, grade, hasBatchFix, makeContext, mobileTitle, scopeNote, scoreIssues, titleCase, tone, trimToBytes, words,
 } from './rules.js';
 
 const ctx = (o = {}) => makeContext({ marketplace: 'US', ...o });
@@ -277,4 +277,36 @@ test('非英语站点说明检查范围，英语站点不显示', () => {
   for (const m of ['DE', 'FR', 'IT', 'ES', 'MX', 'JP']) assert.match(scopeNote(m), /以卖家后台为准/);
   assert.match(RULE_META.updated, /^\d{4}-\d{2}-\d{2}$/);
   assert.equal(Object.keys(RULE_META.scope).length, 10);
+});
+
+// ---------- 一键修复 ----------
+
+test('一键修复：处理完所有非截断类修复，且不改动传入的对象', () => {
+  const c = ctx({ brand: 'Trailmate', keywords: 'insulated water bottle' });
+  const messy = {
+    title: 'BEST water Bottle  for gym!! with Straw Lid ★ 32oz, KEEPS Cold ' + 'and long words '.repeat(12),
+    bullets: ['【LEAK PROOF】 lid never leaks in your bag at all, ever, anywhere.', 'keeps cold  all day long with double wall insulation', '', '', ''],
+    description: '<p>A bottle for the gym.</p><br><b>Fits most cup holders.</b>',
+    search_terms: SAMPLE_TERMS,
+  };
+  const copy = structuredClone(messy);
+  const { listing, count } = fixAll(messy, c);
+  assert.deepEqual(messy, copy);
+  assert.ok(count >= 8, `修复了 ${count} 处`);
+  const r = checkListing(listing, c);
+  assert.equal(hasBatchFix(r), false, JSON.stringify(listing));
+  assert.ok(fixesOf(r.title).includes('trimTitle'), '截断类修复应留给用户确认');
+  assert.match(listing.title, /Trailmate|Best Water Bottle/);
+  assert.equal(fixAll(listing, c).count, 0, '再执行一次不应有变化');
+});
+
+test('一键修复不会清空字段', () => {
+  const { listing, count } = fixAll({ title: '', bullets: [], description: '', search_terms: 'the and of' }, ctx());
+  assert.equal(listing.search_terms, 'the and of');
+  assert.equal(count, 0);
+});
+
+test('手机端标题预览', () => {
+  assert.equal(mobileTitle('short'), 'short');
+  assert.equal(mobileTitle('x'.repeat(81)), 'x'.repeat(80) + '…');
 });

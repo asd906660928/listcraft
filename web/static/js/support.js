@@ -48,6 +48,7 @@ form.addEventListener('submit', async (e) => {
     return;
   }
   form.reset();
+  showError(errorEl, '');
   updateCount();
   $('#sent-id').textContent = res.id || '';
   $('#sent-ref').hidden = !res.id;
@@ -56,8 +57,12 @@ form.addEventListener('submit', async (e) => {
 });
 
 // 链接本身指向 #contact，禁用 JavaScript 时也能回到表单
-$('#sent-again').addEventListener('click', () => {
+$('#sent-again').addEventListener('click', (e) => {
+  e.preventDefault();
   sent.classList.remove('show');
   openedAt = Date.now();
-  requestAnimationFrame(() => form.elements.name.focus());
+  if (window.location.hash !== '#contact') window.location.hash = 'contact';
+  else $('#contact').scrollIntoView();
+  // 跳转锚点会清掉焦点，所以放在后面；要立即聚焦，延后会抢走正在填写（如自动填充）的其他字段的焦点
+  form.elements.name.focus({ preventScroll: true });
 });

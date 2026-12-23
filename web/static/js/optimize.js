@@ -23,16 +23,20 @@ if (savedForm) fillForm(form, savedForm);
 const saved = store.get(LISTING_KEY);
 if (saved) editor.set(saved);
 
+const settings = $('#opt-settings');
+const market = form.elements.marketplace; // 在表单外面，用 form 属性关联，事件需要单独监听
+if (window.matchMedia('(min-width: 981px)').matches) settings.open = true;
+
 const saveForm = debounce(() => store.set(FORM_KEY, pick(readForm(form), DRAFT_FIELDS.optimize)), 300);
-form.addEventListener('input', () => {
-  saveForm();
-  editor.recheck();
-  showError(errorEl, '');
-});
-form.addEventListener('change', () => {
-  saveForm();
-  editor.recheck();
-});
+for (const node of [form, market]) {
+  for (const type of ['input', 'change']) {
+    node.addEventListener(type, () => {
+      saveForm();
+      editor.recheck();
+      showError(errorEl, '');
+    });
+  }
+}
 form.addEventListener('submit', (e) => e.preventDefault());
 
 const SAMPLE = {
@@ -105,13 +109,17 @@ if (aiBtn) {
       const { ok, data } = await postJSON('/api/ai', body, { signal: ctrl.signal });
       if (!ok) {
         showError(errorEl, data.error || '改写失败，请稍后再试。');
+        if (data.field === 'code') {
+          settings.open = true;
+          form.elements.code?.focus();
+        }
         return;
       }
       editor.snapshot('AI 改写');
       editor.set(data.listing);
       store.set(LISTING_KEY, editor.get());
       toast('AI 已改写，不满意可以撤销');
-      $('#opt-editor').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      editor.reveal();
     } catch {
       showError(errorEl, '等待时间过长，已停止。请稍后再试。');
     } finally {
