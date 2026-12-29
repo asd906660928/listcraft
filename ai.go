@@ -8,6 +8,7 @@ import (
 	"log"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -95,6 +96,8 @@ var marketRules = map[string]string{
 type aiRequest struct {
 	Mode        string `json:"mode"` // generate | rewrite
 	Code        string `json:"code"`
+	Provider    string `json:"provider"` // 访客自带 Key 时选择的服务：claude | openai | gemini；空表示使用站点的 Key
+	APIKey      string `json:"api_key"`  // 访客自己的 Key；取出后立即清空，不参与提示词和日志
 	Marketplace string `json:"marketplace"`
 
 	Brand    string `json:"brand"`
@@ -120,11 +123,16 @@ type aiRequest struct {
 }
 
 type aiService struct {
-	client    anthropic.Client
-	cfg       AIConfig
-	fallbacks bool
-	sem       chan struct{}
+	client     anthropic.Client // 使用站点的 Key；站点没有配置时不会被调用
+	userClient anthropic.Client // 不带任何凭证，每次请求传入访客的 Key
+	cfg        AIConfig
+	fallbacks  bool
+	sem        chan struct{}
+	userSem    chan struct{}
 }
+
+// 访客自带 Key 的请求单独排队，不和站点额度互相占用。每个请求只是在等上游，占用很小。
+const userKeyConcurrency = 12
 
 // 支持服务端拒答回退（server-side fallback）的模型。
 var fallbackModels = map[string]bool{
@@ -134,7 +142,6 @@ var fallbackModels = map[string]bool{
 
 func newAIService(cfg AIConfig) *aiService {
 	opts := []option.RequestOption{
-		option.WithAPIKey(cfg.APIKey),
 		option.WithRequestTimeout(time.Duration(cfg.TimeoutSec) * time.Second),
 		option.WithMaxRetries(1),
 	}
@@ -146,10 +153,13 @@ func newAIService(cfg AIConfig) *aiService {
 		fb = false
 	}
 	return &aiService{
-		client:    anthropic.NewClient(opts...),
-		cfg:       cfg,
-		fallbacks: fb,
-		sem:       make(chan struct{}, cfg.Concurrency),
+		client: anthropic.NewClient(append(slices.Clip(opts), option.WithAPIKey(cfg.APIKey))...),
+		// 不读取服务器环境变量里的凭证和自定义请求头，避免站点的凭证混进访客的请求
+		userClient: anthropic.NewClient(append(slices.Clip(opts), option.WithoutEnvironmentDefaults())...),
+		cfg:        cfg,
+		fallbacks:  fb,
+		sem:        make(chan struct{}, cfg.Concurrency),
+		userSem:    make(chan struct{}, userKeyConcurrency),
 	}
 }
 
@@ -157,6 +167,7 @@ func newAIService(cfg AIConfig) *aiService {
 type userError struct {
 	status int
 	msg    string
+	field  string // 出错的表单字段，可为空
 }
 
 func (e *userError) Error() string { return e.msg }
@@ -165,23 +176,69 @@ func (e *userError) Error() string { return e.msg }
 type aiUsage struct{ Input, Output int64 }
 
 // run 调用模型并返回整理好的 Listing。上游有响应时，即使结果不可用也会返回 Token 消耗。
-func (s *aiService) run(ctx context.Context, req aiRequest) (*Listing, aiUsage, error) {
-	var used aiUsage
+// visitor 为空时使用站点的 Key。
+func (s *aiService) run(ctx context.Context, visitor *visitorKey, req aiRequest) (*Listing, aiUsage, error) {
+	sem, owner, provider := s.sem, "site", provClaude
+	if visitor != nil {
+		sem, owner, provider = s.userSem, "visitor", visitor.provider.ID
+	}
 	select {
-	case s.sem <- struct{}{}:
-		defer func() { <-s.sem }()
+	case sem <- struct{}{}:
+		defer func() { <-sem }()
 	case <-ctx.Done():
-		return nil, used, ctx.Err()
+		return nil, aiUsage{}, ctx.Err()
 	case <-time.After(20 * time.Second):
-		return nil, used, &userError{http.StatusServiceUnavailable, "当前使用人数较多，请稍后再试。"}
+		return nil, aiUsage{}, &userError{status: http.StatusServiceUnavailable, msg: "当前使用人数较多，请稍后再试。"}
 	}
 
+	start := time.Now()
+	prompt := buildPrompt(req)
+	var reply aiReply
+	var err error
+	switch {
+	case visitor == nil:
+		reply, err = s.askClaude(ctx, s.client, prompt)
+	case provider == provOpenAI:
+		reply, err = s.askOpenAI(ctx, *visitor, prompt)
+	case provider == provGemini:
+		reply, err = s.askGemini(ctx, *visitor, prompt)
+	default:
+		reply, err = s.askClaude(ctx, s.userClient, prompt, option.WithAPIKey(visitor.key))
+	}
+	if err != nil {
+		if visitor != nil {
+			return nil, reply.usage, mapVisitorError(err, *visitor)
+		}
+		return nil, reply.usage, mapAIError(err)
+	}
+	logReply(owner, provider, req.Mode, reply, start)
+
+	switch {
+	case reply.refused:
+		return nil, reply.usage, &userError{status: http.StatusUnprocessableEntity, msg: "AI 拒绝处理这次内容，请检查产品信息中是否含有敏感或违规描述后重试。"}
+	case reply.truncated:
+		return nil, reply.usage, &userError{status: http.StatusBadGateway, msg: "生成内容过长被截断，请精简输入后重试。"}
+	}
+	var out Listing
+	if err := json.Unmarshal([]byte(reply.text), &out); err != nil {
+		log.Printf("ai: bad json: %v", err)
+		return nil, reply.usage, &userError{status: http.StatusBadGateway, msg: "AI 返回的格式异常，请重试一次。"}
+	}
+	out.normalize()
+	if out.empty() {
+		log.Print("ai: empty listing")
+		return nil, reply.usage, &userError{status: http.StatusBadGateway, msg: "AI 没有返回内容，请重试一次。"}
+	}
+	return &out, reply.usage, nil
+}
+
+func (s *aiService) askClaude(ctx context.Context, client anthropic.Client, prompt string, opts ...option.RequestOption) (aiReply, error) {
 	params := anthropic.BetaMessageNewParams{
 		Model:     anthropic.Model(s.cfg.Model),
 		MaxTokens: int64(s.cfg.MaxTokens),
 		System:    []anthropic.BetaTextBlockParam{{Text: systemPrompt}},
 		Messages: []anthropic.BetaMessageParam{
-			anthropic.NewBetaUserMessage(anthropic.NewBetaTextBlock(buildPrompt(req))),
+			anthropic.NewBetaUserMessage(anthropic.NewBetaTextBlock(prompt)),
 		},
 		OutputConfig: anthropic.BetaOutputConfigParam{
 			Format: anthropic.BetaJSONOutputFormatParam{Schema: json.RawMessage(listingSchema)},
@@ -194,41 +251,23 @@ func (s *aiService) run(ctx context.Context, req aiRequest) (*Listing, aiUsage, 
 		params.Fallbacks = anthropic.BetaFallbacksParamOfDefault()
 		params.Betas = []anthropic.AnthropicBeta{anthropic.AnthropicBetaServerSideFallback2026_07_01}
 	}
-
-	start := time.Now()
-	resp, err := s.client.Beta.Messages.New(ctx, params)
+	resp, err := client.Beta.Messages.New(ctx, params, opts...)
 	if err != nil {
-		return nil, used, mapAIError(err)
+		return aiReply{}, err
 	}
-	used = aiUsage{Input: resp.Usage.InputTokens, Output: resp.Usage.OutputTokens}
-	log.Printf("ai: mode=%s model=%s stop=%s in=%d out=%d took=%s",
-		req.Mode, resp.Model, resp.StopReason, used.Input, used.Output,
-		time.Since(start).Round(time.Millisecond))
-
-	switch resp.StopReason {
-	case anthropic.BetaStopReasonRefusal:
-		return nil, used, &userError{http.StatusUnprocessableEntity, "AI 拒绝处理这次内容，请检查产品信息中是否含有敏感或违规描述后重试。"}
-	case anthropic.BetaStopReasonMaxTokens:
-		return nil, used, &userError{http.StatusBadGateway, "生成内容过长被截断，请精简输入后重试。"}
+	out := aiReply{
+		model:     string(resp.Model),
+		stop:      string(resp.StopReason),
+		refused:   resp.StopReason == anthropic.BetaStopReasonRefusal,
+		truncated: resp.StopReason == anthropic.BetaStopReasonMaxTokens,
+		usage:     aiUsage{Input: resp.Usage.InputTokens, Output: resp.Usage.OutputTokens},
 	}
-
-	var text string
 	for _, block := range resp.Content {
 		if tb, ok := block.AsAny().(anthropic.BetaTextBlock); ok {
-			text += tb.Text
+			out.text += tb.Text
 		}
 	}
-	var out Listing
-	if err := json.Unmarshal([]byte(text), &out); err != nil {
-		log.Printf("ai: bad json: %v", err)
-		return nil, used, &userError{http.StatusBadGateway, "AI 返回的格式异常，请重试一次。"}
-	}
-	out.normalize()
-	if out.empty() {
-		log.Print("ai: empty listing")
-		return nil, used, &userError{http.StatusBadGateway, "AI 没有返回内容，请重试一次。"}
-	}
-	return &out, used, nil
+	return out, nil
 }
 
 // missing 列出没有写全的字段；五点不足 5 条也算。需要在 normalize 之后调用。
@@ -278,25 +317,25 @@ func mapAIError(err error) error {
 		log.Printf("ai: api error %d: %v", apierr.StatusCode, err)
 		switch apierr.StatusCode {
 		case 400:
-			return &userError{http.StatusBadGateway, "AI 服务拒绝了请求参数，请联系管理员检查模型配置。"}
+			return &userError{status: http.StatusBadGateway, msg: "AI 服务拒绝了请求参数，请联系管理员检查模型配置。"}
 		case 401, 403:
-			return &userError{http.StatusBadGateway, "AI 服务密钥无效或无权限，请联系管理员。"}
+			return &userError{status: http.StatusBadGateway, msg: "AI 服务密钥无效或无权限，请联系管理员。"}
 		case 429:
-			return &userError{http.StatusTooManyRequests, "AI 服务请求过于频繁，请一分钟后再试。"}
+			return &userError{status: http.StatusTooManyRequests, msg: "AI 服务请求过于频繁，请一分钟后再试。"}
 		case 529, 503:
-			return &userError{http.StatusServiceUnavailable, "AI 服务暂时繁忙，请稍后再试。"}
+			return &userError{status: http.StatusServiceUnavailable, msg: "AI 服务暂时繁忙，请稍后再试。"}
 		default:
-			return &userError{http.StatusBadGateway, "AI 服务出现错误，请稍后再试。"}
+			return &userError{status: http.StatusBadGateway, msg: "AI 服务出现错误，请稍后再试。"}
 		}
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
-		return &userError{http.StatusGatewayTimeout, "AI 生成超时，请稍后再试，或减少输入内容。"}
+		return &userError{status: http.StatusGatewayTimeout, msg: "AI 生成超时，请稍后再试，或减少输入内容。"}
 	}
 	if errors.Is(err, context.Canceled) {
 		return err
 	}
 	log.Printf("ai: request failed: %v", err)
-	return &userError{http.StatusBadGateway, "无法连接 AI 服务，请稍后再试。"}
+	return &userError{status: http.StatusBadGateway, msg: "无法连接 AI 服务，请稍后再试。"}
 }
 
 // promptTag 匹配用来包住卖家资料的标签，包括大小写不同或带空格的写法。
@@ -380,7 +419,7 @@ func (r *aiRequest) clamp() {
 			*s = string(rs[:n])
 		}
 	}
-	for _, f := range []*string{&r.Brand, &r.Product, &r.Category, &r.Material, &r.Size, &r.Color, &r.Quantity, &r.Tone, &r.Code, &r.Marketplace, &r.Mode} {
+	for _, f := range []*string{&r.Brand, &r.Product, &r.Category, &r.Material, &r.Size, &r.Color, &r.Quantity, &r.Tone, &r.Code, &r.Marketplace, &r.Mode, &r.Provider} {
 		cut(f, 200)
 	}
 	for _, f := range []*string{&r.Keywords, &r.Synonyms, &r.Audience, &r.Package, &r.Title, &r.SearchTerms} {

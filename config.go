@@ -55,10 +55,20 @@ type AIConfig struct {
 	MaxTokens    int    `json:"max_tokens"`      // 单次输出上限
 	TimeoutSec   int    `json:"timeout_sec"`     // 单次请求超时
 	Fallbacks    *bool  `json:"fallbacks"`       // 模型拒答时由服务端自动换备用模型重试（默认开启，仅支持的模型生效）
-	AccessCode   string `json:"access_code"`     // 可选：设置后，用户须输入访问码才能使用 AI
+	AccessCode   string `json:"access_code"`     // 可选：设置后，用户须输入访问码才能使用站点的 AI 额度
 	PerIPPerHour int    `json:"per_ip_per_hour"` // 每个 IP 每小时可调用次数
 	DailyLimit   int    `json:"daily_limit"`     // 全站每日总调用次数（控制成本）
 	Concurrency  int    `json:"concurrency"`     // 同时进行的 AI 请求数（控制内存）
+
+	// 访客自带 API Key：费用由访客自己承担，不占用上面的次数，也不需要访问码
+	UserKey             *bool `json:"user_key"`                 // 默认开启；设为 false 时只能用站点的 Key
+	UserKeyPerIPPerHour int   `json:"user_key_per_ip_per_hour"` // 防止服务器被刷，默认每个 IP 每小时 60 次
+
+	// 访客还可以选择 GPT 和 Gemini；模型名留空表示不提供这一家
+	OpenAIModel   string `json:"openai_model"`    // 默认 gpt-6.2-sol
+	OpenAIBaseURL string `json:"openai_base_url"` // 可选：中转地址，写到 /v1 为止，须支持 Responses API
+	GeminiModel   string `json:"gemini_model"`    // 默认 gemini-3.8-flash
+	GeminiBaseURL string `json:"gemini_base_url"` // 可选：中转地址，不含 /v1beta
 }
 
 type Notify struct {
@@ -103,6 +113,10 @@ func defaultConfig() Config {
 			PerIPPerHour: 10,
 			DailyLimit:   300,
 			Concurrency:  3,
+
+			UserKeyPerIPPerHour: 60,
+			OpenAIModel:         "gpt-6.2-sol",
+			GeminiModel:         "gemini-3.8-flash",
 		},
 		Notify: Notify{WebhookType: "wecom", SMTP: SMTP{Port: 465}},
 		Limits: Limits{ContactPerIPPerHour: 5, MessageMaxBytes: 20 << 20},
@@ -187,4 +201,12 @@ func parseTrustedProxies(list []string) ([]netip.Prefix, error) {
 	return out, nil
 }
 
-func (c Config) AIEnabled() bool { return c.AI.APIKey != "" }
+// SiteKey 表示站点自己配置了 API Key。
+func (c Config) SiteKey() bool { return c.AI.APIKey != "" }
+
+// UserKeyAllowed 表示访客可以填写自己的 API Key。
+func (c Config) UserKeyAllowed() bool {
+	return (c.AI.UserKey == nil || *c.AI.UserKey) && len(c.aiProviders()) > 0
+}
+
+func (c Config) AIEnabled() bool { return c.SiteKey() || c.UserKeyAllowed() }

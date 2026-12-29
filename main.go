@@ -31,6 +31,8 @@ type app struct {
 	ai           *aiService
 	aiLimit      *limiter
 	aiCodeLimit  *limiter      // AI 访问码输错次数
+	aiUserLimit  *limiter      // 访客自带 Key 的调用次数
+	aiKeyLimit   *limiter      // 访客自带 Key 无效的次数
 	aiDaily      *dailyCounter // 全站当天的 AI 用量
 	contactLimit *limiter
 	adminLimit   *limiter // 后台口令输错次数
@@ -59,6 +61,8 @@ func newApp(cfg Config) (*app, error) {
 		notifier:     &notifier{cfg: cfg.Notify, client: &http.Client{Timeout: 15 * time.Second}},
 		aiLimit:      newLimiter(cfg.AI.PerIPPerHour, time.Hour),
 		aiCodeLimit:  newLimiter(10, time.Hour),
+		aiUserLimit:  newLimiter(cfg.AI.UserKeyPerIPPerHour, time.Hour),
+		aiKeyLimit:   newLimiter(10, time.Hour),
 		aiDaily:      newDailyCounter(cfg.DataDir),
 		contactLimit: newLimiter(cfg.Limits.ContactPerIPPerHour, time.Hour),
 		adminLimit:   newLimiter(20, time.Hour),
@@ -72,7 +76,7 @@ func newApp(cfg Config) (*app, error) {
 }
 
 func (a *app) close() {
-	for _, l := range []*limiter{a.aiLimit, a.aiCodeLimit, a.contactLimit, a.adminLimit} {
+	for _, l := range []*limiter{a.aiLimit, a.aiCodeLimit, a.aiUserLimit, a.aiKeyLimit, a.contactLimit, a.adminLimit} {
 		l.close()
 	}
 }
@@ -127,9 +131,14 @@ func main() {
 	}
 
 	go func() {
-		aiState := "关闭（未配置 ANTHROPIC_API_KEY，仅提供模板生成）"
-		if a.ai != nil {
-			aiState = "开启，模型 " + cfg.AI.Model
+		aiState := "关闭（未配置 ANTHROPIC_API_KEY，且 user_key 为 false）"
+		switch {
+		case cfg.SiteKey() && cfg.UserKeyAllowed():
+			aiState = "使用站点的 Key，模型 " + cfg.AI.Model + "；访客也可以自带 Key：" + providerNames(cfg)
+		case cfg.SiteKey():
+			aiState = "使用站点的 Key，模型 " + cfg.AI.Model
+		case cfg.UserKeyAllowed():
+			aiState = "访客自带 Key：" + providerNames(cfg)
 		}
 		log.Printf("Listcraft %s 已启动：http://%s  AI：%s", version, displayAddr(cfg.Listen), aiState)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -290,4 +299,12 @@ func displayAddr(listen string) string {
 		host = "localhost"
 	}
 	return net.JoinHostPort(host, port)
+}
+
+func providerNames(cfg Config) string {
+	var names []string
+	for _, p := range cfg.aiProviders() {
+		names = append(names, p.Name+"（"+p.Model+"）")
+	}
+	return strings.Join(names, "、")
 }

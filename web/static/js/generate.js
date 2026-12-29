@@ -1,5 +1,6 @@
 import { $, $$, DRAFT_FIELDS, debounce, fillForm, loadDraft, pick, readForm, showError, store, toast } from './core.js';
 import { callAI, fieldNames } from './ai.js';
+import { bindKey, KEY_FIELDS } from './ai-key.js';
 import { ENGLISH_MARKETS } from './rules.js';
 import { generateLocal, SAMPLE } from './template-engine.js';
 import { ListingEditor } from './editor.js';
@@ -16,6 +17,8 @@ const empty = $('#gen-empty');
 const editorRoot = $('#gen-editor');
 const hint = $('#mode-hint');
 const featCount = $('#feat-count');
+
+const aiKey = bindKey(form);
 
 const mode = () => (AI_ON ? readForm(form).mode || 'template' : 'template');
 
@@ -132,6 +135,7 @@ $('#gen-clear').addEventListener('click', () => {
   saveDraft.cancel();
   editor.debounced.cancel();
   form.reset();
+  aiKey.clear();
   if (AI_ON) fillForm(form, { mode: keepMode });
   applyMode();
   countFeatures();
@@ -182,9 +186,14 @@ form.addEventListener('submit', async (e) => {
   }
 
   // AI 生成
+  const noKey = aiKey.missing();
+  if (noKey) {
+    aiKey.fail('api_key', noKey);
+    return;
+  }
   busy = true;
   editor.closeAsk();
-  const { status, data: res } = await callAI({ ...data, mode: 'generate' }, {
+  const { status, data: res } = await callAI({ ...data, ...aiKey.fields(), mode: 'generate' }, {
     button: submit,
     cancel: $('#gen-cancel'),
     busyText: '正在生成',
@@ -200,7 +209,7 @@ form.addEventListener('submit', async (e) => {
     return;
   }
   if (status === 'error') {
-    if (res.field === 'code') invalid('code', res.error);
+    if (KEY_FIELDS.has(res.field)) aiKey.fail(res.field, res.error);
     else showError(errorEl, res.error || '生成失败，请稍后再试。');
     return;
   }

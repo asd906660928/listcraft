@@ -35,18 +35,22 @@
     <aside class="sticky">
       <form id="opt-form" novalidate>
         <details class="group fold" id="opt-settings">
-          <summary>检查设置 <small>品牌、关键词{{if .AccessCode}}、访问码{{end}}</small></summary>
+          <summary>检查设置 <small>品牌、关键词</small></summary>
           <div class="group-body">
             <label class="row"><span>品牌</span><input name="brand" autocomplete="off" placeholder="选填" maxlength="80"></label>
             <label class="row stack"><span>目标关键词 <small>选填</small></span>
               <textarea name="keywords" rows="3" placeholder="insulated water bottle, 32 oz water bottle"></textarea>
             </label>
-            {{if .AccessCode}}
-            <label class="row"><span>访问码</span><input name="code" autocomplete="off" placeholder="AI 改写需要" maxlength="64"></label>
-            {{end}}
           </div>
           <p class="group-foot">填了品牌和关键词，会多检查品牌位置、关键词覆盖和搜索词里的品牌词。</p>
         </details>
+        {{if or .UserKey .AccessCode}}
+        <details class="group fold" id="opt-key">
+          <summary>AI 改写 <small>{{if .UserKey}}服务商、API Key{{if .AccessCode}}、访问码{{end}}{{else}}访问码{{end}}</small></summary>
+          <div class="group-body">{{template "ai-key" .}}</div>
+          {{template "ai-key-note" .}}
+        </details>
+        {{end}}
       </form>
 
       <div class="opt-actions">

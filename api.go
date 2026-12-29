@@ -15,6 +15,7 @@ import (
 	"net/netip"
 	"os"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -328,6 +329,55 @@ func (a *app) handleAI(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ip := a.clientIP(r)
+	key := strings.TrimSpace(req.APIKey)
+	req.APIKey = ""
+	if key == "" && req.Provider == "" && a.cfg.SiteKey() {
+		a.aiWithSiteKey(w, r, ip, req)
+		return
+	}
+	a.aiWithUserKey(w, r, ip, key, req)
+}
+
+// aiWithUserKey 用访客自己的 Key 调用，费用由访客承担：不需要访问码，不占用站点额度，也不计入站点的用量统计。
+func (a *app) aiWithUserKey(w http.ResponseWriter, r *http.Request, ip, key string, req aiRequest) {
+	if !a.cfg.UserKeyAllowed() {
+		writeJSON(w, http.StatusBadRequest, apiError{Error: "本站没有开放使用自己的 API Key，请刷新页面后重试。"})
+		return
+	}
+	providers := a.cfg.aiProviders()
+	i := slices.IndexFunc(providers, func(p aiProvider) bool { return p.ID == req.Provider || req.Provider == "" })
+	if i < 0 {
+		writeJSON(w, http.StatusBadRequest, apiError{Error: "本站不提供这个 AI 服务，请刷新页面后重新选择。", Field: "provider"})
+		return
+	}
+	if key == "" {
+		writeJSON(w, http.StatusBadRequest, apiError{Error: "请先填写你自己的 " + providers[i].Name + " API Key。", Field: "api_key"})
+		return
+	}
+	// 防止有人借本站批量试探 Key 是否有效
+	if blocked, wait := a.aiKeyLimit.blocked(ip); blocked {
+		writeJSON(w, http.StatusTooManyRequests, apiError{Error: "API Key 错误次数过多，请 " + waitText(wait) + "后再试。", Field: "api_key"})
+		return
+	}
+	visitor := &visitorKey{provider: providers[i], key: key}
+	if msg := visitor.check(providers); msg != "" {
+		writeJSON(w, http.StatusBadRequest, apiError{Error: msg, Field: "api_key"})
+		return
+	}
+	if ok, wait := a.aiUserLimit.allow(ip); !ok {
+		writeJSON(w, http.StatusTooManyRequests, apiError{Error: "提交过于频繁，请 " + waitText(wait) + "后再试。"})
+		return
+	}
+	listing, _, err := a.callAI(r, visitor, req)
+	var ue *userError
+	if errors.As(err, &ue) && ue.field == "api_key" {
+		a.aiKeyLimit.record(ip)
+	}
+	writeAIResult(w, listing, err)
+}
+
+// aiWithSiteKey 用站点的 Key 调用，费用由站点承担，受访问码和次数限制。
+func (a *app) aiWithSiteKey(w http.ResponseWriter, r *http.Request, ip string, req aiRequest) {
 	if code := a.cfg.AI.AccessCode; code != "" {
 		if blocked, wait := a.aiCodeLimit.blocked(ip); blocked {
 			writeJSON(w, http.StatusTooManyRequests, apiError{Error: "访问码错误次数过多，请 " + waitText(wait) + "后再试。", Field: "code"})
@@ -351,33 +401,37 @@ func (a *app) handleAI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), time.Duration(a.cfg.AI.TimeoutSec)*time.Second)
-	defer cancel()
-	listing, used, err := a.ai.run(ctx, req)
+	listing, used, err := a.callAI(r, nil, req)
 	a.aiDaily.record(used, err != nil) // 失败的调用也可能已经消耗了 Token
-	if err != nil {
-		var ue *userError
-		isUserErr := errors.As(err, &ue)
-		// 模型因内容拒答（422）时照常计数，避免反复提交违规内容；其余失败不是用户的问题，退还额度
-		if !isUserErr || ue.status != http.StatusUnprocessableEntity {
-			a.aiDaily.refund(day)
-			a.aiLimit.refund(ip)
-		}
-		if isUserErr {
-			writeJSON(w, ue.status, apiError{Error: ue.msg})
-			return
-		}
-		if errors.Is(err, context.Canceled) {
-			return // 用户已离开页面
-		}
-		writeJSON(w, http.StatusBadGateway, apiError{Error: "AI 服务暂时不可用，请稍后再试。"})
-		return
+	// 模型因内容拒答（422）时照常计数，避免反复提交违规内容；其余失败不是用户的问题，退还额度
+	var ue *userError
+	if err != nil && !(errors.As(err, &ue) && ue.status == http.StatusUnprocessableEntity) {
+		a.aiDaily.refund(day)
+		a.aiLimit.refund(ip)
 	}
-	missing := listing.missing()
-	writeJSON(w, http.StatusOK, aiResponse{Listing: listing, Partial: len(missing) > 0, MissingFields: missing})
+	writeAIResult(w, listing, err)
 }
 
-// ---------- 管理后台 ----------
+func (a *app) callAI(r *http.Request, visitor *visitorKey, req aiRequest) (*Listing, aiUsage, error) {
+	ctx, cancel := context.WithTimeout(r.Context(), time.Duration(a.cfg.AI.TimeoutSec)*time.Second)
+	defer cancel()
+	return a.ai.run(ctx, visitor, req)
+}
+
+func writeAIResult(w http.ResponseWriter, listing *Listing, err error) {
+	var ue *userError
+	switch {
+	case err == nil:
+		missing := listing.missing()
+		writeJSON(w, http.StatusOK, aiResponse{Listing: listing, Partial: len(missing) > 0, MissingFields: missing})
+	case errors.As(err, &ue):
+		writeJSON(w, ue.status, apiError{Error: ue.msg, Field: ue.field})
+	case errors.Is(err, context.Canceled):
+		// 用户已离开页面
+	default:
+		writeJSON(w, http.StatusBadGateway, apiError{Error: "AI 服务暂时不可用，请稍后再试。"})
+	}
+}
 
 func (a *app) adminAuthorized(w http.ResponseWriter, r *http.Request) bool {
 	if a.cfg.AdminToken == "" {
@@ -434,6 +488,8 @@ func (a *app) handleAdminStats(w http.ResponseWriter, r *http.Request) {
 		"goroutines":       runtime.NumGoroutine(),
 		"ai_enabled":       a.ai != nil,
 		"ai_model":         a.cfg.AI.Model,
+		"ai_site_key":      a.cfg.SiteKey(),
+		"ai_user_key":      a.cfg.UserKeyAllowed(),
 		"ai_day":           ai.Day,
 		"ai_used_today":    ai.Requests,
 		"ai_daily_cap":     a.cfg.AI.DailyLimit,

@@ -110,13 +110,13 @@
       </div>
       <div class="compare-col">
         <h3>AI 生成</h3>
-        <p class="sub">由 Claude 撰写，适合从中文资料起稿</p>
+        <p class="sub">由 {{.Models}} 撰写，适合从中文资料起稿</p>
         <dl>
           <dt>填写语言</dt><dd>中文或英文</dd>
           <dt>适用站点</dt><dd>美、加、英、澳、德、法、意、西、墨、日 10 个站点，自动使用当地语言</dd>
           <dt>速度</dt><dd>通常 20–60 秒</dd>
-          <dt>次数</dt><dd>每小时 {{.Cfg.AI.PerIPPerHour}} 次{{if .AccessCode}}，需要访问码{{end}}</dd>
-          <dt>在哪里运行</dt><dd>本站服务器调用 Anthropic API</dd>
+          {{if .SiteKey}}<dt>次数</dt><dd>每小时 {{.Cfg.AI.PerIPPerHour}} 次{{if .AccessCode}}，需要访问码{{end}}{{if .UserKey}}；也可以用自己的 API Key{{end}}</dd>{{else}}<dt>费用</dt><dd>使用你自己的 API Key，由服务商按用量收取</dd>{{end}}
+          <dt>在哪里运行</dt><dd>经本站服务器转发给{{if .UserKey}}所选的 AI 服务{{else}} Anthropic{{end}}</dd>
         </dl>
       </div>
     </div>

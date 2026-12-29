@@ -1136,6 +1136,14 @@ img {
   line-height: 1.45;
 }
 
+#key-error {
+  margin-top: 8px;
+}
+
+.group-foot.key-warn {
+  color: var(--warn);
+}
+
 .row.invalid {
   box-shadow: inset 3px 0 0 var(--fail);
 }

@@ -93,7 +93,7 @@ export const store = {
   },
 };
 
-// 草稿只保存白名单里的字段。访问码（code）不在任何白名单里，不会写进本地存储。
+// 草稿只保存白名单里的字段。访问码（code）、服务商和 API Key 不在任何白名单里，不会写进本地存储。
 export const DRAFT_FIELDS = {
   generate: ['mode', 'marketplace', 'brand', 'product', 'category', 'keywords', 'synonyms', 'features', 'material', 'size', 'color', 'quantity', 'audience', 'package', 'tone', 'extra'],
   optimize: ['marketplace', 'brand', 'keywords'],

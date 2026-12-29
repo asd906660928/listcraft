@@ -45,6 +45,12 @@ function stat(label, value) {
   return div;
 }
 
+function aiState(s) {
+  if (!s.ai_enabled) return '未开启';
+  if (!s.ai_site_key) return '访客自带 Key';
+  return s.ai_user_key ? `${s.ai_model}，访客也可自带 Key` : s.ai_model;
+}
+
 async function load() {
   // 先用一个请求验证口令，通过后再取留言：输错一次只记一次失败
   const stats = await api('/api/admin/stats');
@@ -55,10 +61,10 @@ async function load() {
     stat('运行时间', fmtUptime(stats.uptime_sec)),
     stat('Go 堆内存', `${stats.go_heap_mb.toFixed(1)} MB`),
     stat('Go 占用内存', `${stats.go_sys_mb.toFixed(1)} MB`),
-    stat('AI 生成', stats.ai_enabled ? stats.ai_model : '未开启'),
-    stat('今日 AI 调用次数', stats.ai_enabled ? `${stats.ai_used_today} / ${stats.ai_daily_cap || '不限'}` : '–'),
-    stat('今日实际 Token（输入 / 输出）', stats.ai_enabled ? `${fmtNum(stats.ai_input_tokens)} / ${fmtNum(stats.ai_output_tokens)}` : '–'),
-    stat('今日 AI 失败或取消', stats.ai_enabled ? `${fmtNum(stats.ai_errors)} 次` : '–'),
+    stat('AI 生成', aiState(stats)),
+    stat('今日 AI 调用次数', stats.ai_site_key ? `${stats.ai_used_today} / ${stats.ai_daily_cap || '不限'}` : '–'),
+    stat('今日实际 Token（输入 / 输出）', stats.ai_site_key ? `${fmtNum(stats.ai_input_tokens)} / ${fmtNum(stats.ai_output_tokens)}` : '–'),
+    stat('今日 AI 失败或取消', stats.ai_site_key ? `${fmtNum(stats.ai_errors)} 次` : '–'),
     stat('留言文件', fmtBytes(stats.message_bytes)),
     stat('新留言通知', stats.notify ? '已配置' : '未配置'),
     stat('版本', stats.version),

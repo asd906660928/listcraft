@@ -1,5 +1,6 @@
 import { $, $$, DRAFT_FIELDS, debounce, fillForm, loadDraft, pick, readForm, showError, store, toast } from './core.js';
 import { callAI, fieldNames, mergePartial } from './ai.js';
+import { bindKey, KEY_FIELDS } from './ai-key.js';
 import { issueSummary } from './rules.js';
 import { ListingEditor } from './editor.js';
 
@@ -9,6 +10,8 @@ const FORM_KEY = 'lc:opt-form';
 const form = $('#opt-form');
 const errorEl = $('#opt-error');
 const aiBtn = $('#opt-ai');
+const keyBox = $('#opt-key'); // 站点不需要访客填写任何凭证时没有这一组
+const aiKey = bindKey(form);
 
 const editor = new ListingEditor($('#opt-editor'), {
   placeholders: true,
@@ -26,7 +29,11 @@ if (saved) editor.set(saved);
 
 const settings = $('#opt-settings');
 const market = form.elements.marketplace; // 在表单外面，用 form 属性关联，事件需要单独监听
-if (window.matchMedia('(min-width: 981px)').matches) settings.open = true;
+if (window.matchMedia('(min-width: 981px)').matches) {
+  // 右侧栏不宜太高，否则“交给 AI 改写”会落到屏幕外：Key 填好后收起，窗口较矮时两组只展开一组
+  if (keyBox) keyBox.open = !aiKey.ready();
+  settings.open = !keyBox?.open || window.innerHeight >= 800;
+}
 
 const saveForm = debounce(() => store.set(FORM_KEY, pick(readForm(form), DRAFT_FIELDS.optimize)), 300);
 for (const node of [form, market]) {
@@ -35,6 +42,7 @@ for (const node of [form, market]) {
       saveForm();
       editor.recheck();
       showError(errorEl, '');
+      $$('.row.invalid', form).forEach((r) => r.classList.remove('invalid'));
     });
   }
 }
@@ -67,6 +75,7 @@ $('#opt-clear').addEventListener('click', () => {
   saveForm.cancel();
   editor.debounced.cancel();
   form.reset();
+  aiKey.clear();
   editor.set({ title: '', bullets: [], description: '', search_terms: '' });
   editor.clearHistory();
   store.del(LISTING_KEY);
@@ -75,11 +84,21 @@ $('#opt-clear').addEventListener('click', () => {
   toast('内容、设置和本地草稿都已清空');
 });
 
+function invalidKey(name, msg) {
+  if (keyBox) keyBox.open = true; // 先展开，里面的输入框才能获得焦点
+  aiKey.fail(name, msg);
+}
+
 if (aiBtn) {
   aiBtn.addEventListener('click', async () => {
     const l = editor.get();
     if (!l.title.trim() && !l.bullets.some((b) => b.trim())) {
       showError(errorEl, '请先粘贴需要改写的标题或五点描述。');
+      return;
+    }
+    const noKey = aiKey.missing();
+    if (noKey) {
+      invalidKey('api_key', noKey);
       return;
     }
     const f = readForm(form);
@@ -89,7 +108,7 @@ if (aiBtn) {
       marketplace: f.marketplace,
       brand: f.brand,
       keywords: f.keywords,
-      code: f.code || '',
+      ...aiKey.fields(),
       title: l.title,
       bullets: l.bullets.filter((b) => b.trim()),
       description: l.description,
@@ -114,11 +133,8 @@ if (aiBtn) {
       return;
     }
     if (status === 'error') {
-      showError(errorEl, data.error || '改写失败，请稍后再试。');
-      if (data.field === 'code') {
-        settings.open = true;
-        form.elements.code?.focus();
-      }
+      if (KEY_FIELDS.has(data.field)) invalidKey(data.field, data.error);
+      else showError(errorEl, data.error || '改写失败，请稍后再试。');
       return;
     }
     applyRewrite(l, data);

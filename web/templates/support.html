@@ -63,16 +63,36 @@
       <details>
         <summary>需要注册或付费吗？</summary>
         <div>
-          <p>模板生成、检查与优化、规则指南都免费，不需要注册。{{if .AI}}AI 生成每个网络每小时可以用 {{.Cfg.AI.PerIPPerHour}} 次{{if .AccessCode}}，需要访问码，可以通过上面的方式联系我们获取{{end}}。{{end}}</p>
+          <p>模板生成、检查与优化、规则指南都免费，不需要注册。{{if .SiteKey}}AI 生成每个网络每小时可以用 {{.Cfg.AI.PerIPPerHour}} 次{{if .AccessCode}}，需要访问码，可以通过上面的方式联系我们获取{{end}}。{{end}}{{if .UserKey}}{{if .SiteKey}}你也可以填写自己的 API Key，不占用本站的次数，{{else}}AI 生成需要填写你自己的 API Key，{{end}}费用由服务商按用量向你收取。{{end}}</p>
         </div>
       </details>
       <details>
         <summary>我填写的产品信息会被保存吗？</summary>
         <div>
           <p>模板生成和检查都在你的浏览器里完成，内容不会上传到服务器。为了刷新页面后不丢失，草稿会保存在你自己浏览器的本地存储里，点“清空”即可删除。</p>
-          {{if .AI}}<p>使用 AI 生成或改写时，内容会经本站服务器发送给 Anthropic 的接口用于生成，本站不保存这些内容。</p>{{end}}
+          {{if .AI}}<p>使用 AI 生成或改写时，内容会经本站服务器发送给{{if .UserKey}}你选择的 AI 服务{{else}} Anthropic 的接口{{end}}用于生成，本站不保存这些内容。</p>{{end}}
         </div>
       </details>
+      {{if .UserKey}}
+      <details>
+        <summary>怎么使用自己的 API Key？</summary>
+        <div>
+          <p>在生成页切换到“AI 生成”，选择服务商，把 Key 粘贴进去就能用。支持 {{.Models}}。</p>
+          <ul>
+            {{range .Providers}}<li>{{.Name}}：{{if .KeysURL}}在 <a href="{{.KeysURL}}" target="_blank" rel="noopener noreferrer">{{.Maker}} 后台</a>创建{{else}}使用 {{.Host}} 提供的 Key{{end}}，使用的模型是 {{.Model}}</li>
+            {{end}}
+          </ul>
+          <p>网页版会员（如 ChatGPT Plus、Claude Pro）不包含接口用量，通常需要在服务商后台另外充值。</p>
+        </div>
+      </details>
+      <details>
+        <summary>我的 API Key 安全吗？</summary>
+        <div>
+          <p>Key 只保存在当前标签页，关闭标签页或点“清空”就会删除。生成时它会经过本站服务器，只用来调用你选择的服务，不写入文件或日志。</p>
+          <p>建议为本站单独创建一个 Key，并在服务商后台设置消费上限。怀疑泄露时，直接在后台删除这个 Key。</p>
+        </div>
+      </details>
+      {{end}}
       <details>
         <summary>生成的 Listing 可以直接上架吗？</summary>
         <div>

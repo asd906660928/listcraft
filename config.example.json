@@ -33,7 +33,13 @@
     "timeout_sec": 150,
     "per_ip_per_hour": 10,
     "daily_limit": 300,
-    "concurrency": 3
+    "concurrency": 3,
+    "user_key": true,
+    "user_key_per_ip_per_hour": 60,
+    "openai_model": "gpt-6.2-sol",
+    "openai_base_url": "",
+    "gemini_model": "gemini-3.8-flash",
+    "gemini_base_url": ""
   },
 
   "notify": {

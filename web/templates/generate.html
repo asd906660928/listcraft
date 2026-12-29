@@ -22,6 +22,14 @@
         <button class="btn btn-quiet btn-small" type="button" id="gen-sample">填入示例</button>
       </div>
 
+      {{if or .UserKey .AccessCode}}
+      <fieldset class="group" data-ai-only hidden>
+        <legend>AI 服务</legend>
+        <div class="group-body">{{template "ai-key" .}}</div>
+        {{template "ai-key-note" .}}
+      </fieldset>
+      {{end}}
+
       <fieldset class="group">
         <legend>站点与品牌</legend>
         <div class="group-body">
@@ -107,9 +115,6 @@
           <label class="row stack"><span>补充说明</span>
             <textarea name="extra" rows="3" placeholder="可以用中文写：认证、适用型号、和竞品的区别、需要避开的说法等"></textarea>
           </label>
-          {{if .AccessCode}}
-          <label class="row"><span>访问码</span><input name="code" autocomplete="off" placeholder="向客服获取" maxlength="64"></label>
-          {{end}}
         </div>
       </fieldset>
       {{end}}

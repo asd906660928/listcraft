@@ -54,8 +54,28 @@ type pageData struct {
 	Path       string
 	Canonical  string
 	Year       int
-	AI         bool
-	AccessCode bool
+	AI         bool         // 提供 AI 功能
+	SiteKey    bool         // 站点自己配置了 Key，访客可以不填
+	UserKey    bool         // 访客可以填写自己的 Key
+	AccessCode bool         // 使用站点的 Key 需要访问码
+	Providers  []aiProvider // 访客可以选择的 AI 服务
+	Models     string       // 可用的 AI，如“Claude、GPT 或 Gemini”
+}
+
+// modelNames 列出 AI 功能可能用到的模型家族，用于页面文案。
+func modelNames(cfg Config) string {
+	if !cfg.UserKeyAllowed() {
+		return "Claude"
+	}
+	var names []string
+	for _, p := range cfg.aiProviders() {
+		names = append(names, p.Name)
+	}
+	last := len(names) - 1
+	if last == 0 {
+		return names[0]
+	}
+	return strings.Join(names[:last], "、") + " 或 " + names[last]
 }
 
 type site struct {
@@ -105,13 +125,15 @@ func buildSite(cfg Config) (*site, error) {
 	}
 
 	for _, pg := range pages {
-		t, err := template.New("").Funcs(funcs).ParseFS(webFS, "web/templates/layout.html", "web/templates/"+pg.file+".html")
+		t, err := template.New("").Funcs(funcs).ParseFS(webFS, "web/templates/layout.html", "web/templates/ai-key.html", "web/templates/"+pg.file+".html")
 		if err != nil {
 			return nil, fmt.Errorf("template %s: %w", pg.file, err)
 		}
 		data := pageData{
 			Cfg: cfg, Page: pg.file, Path: pg.path, Year: time.Now().In(cst).Year(),
-			AI: cfg.AIEnabled(), AccessCode: cfg.AIEnabled() && cfg.AI.AccessCode != "",
+			AI: cfg.AIEnabled(), SiteKey: cfg.SiteKey(), UserKey: cfg.UserKeyAllowed(), Providers: cfg.aiProviders(),
+			Models:     modelNames(cfg),
+			AccessCode: cfg.SiteKey() && cfg.AI.AccessCode != "",
 		}
 		if cfg.SiteURL != "" {
 			data.Canonical = cfg.SiteURL + pg.path

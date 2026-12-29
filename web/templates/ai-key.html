@@ -1,0 +1,27 @@
+{{/* 选择服务商和填写凭证的几行，生成页和检查页共用。放在 .group-body 里面。 */}}
+{{define "ai-key"}}
+{{if .UserKey}}
+<label class="row"><span>服务商</span>
+  <select name="provider">
+    {{if .SiteKey}}<option value="">使用本站额度</option>{{end}}
+    {{range .Providers}}
+    <option value="{{.ID}}" data-name="{{.Name}}" data-maker="{{.Maker}}" data-model="{{.Model}}" data-host="{{.Host}}" data-keys-url="{{.KeysURL}}" data-placeholder="{{.KeyHint}}"{{if .Official}} data-official="1"{{end}}>{{if $.SiteKey}}自己的 {{end}}{{.Name}}（{{.Maker}}）</option>
+    {{end}}
+  </select>
+</label>
+<label class="row" data-own-key{{if .SiteKey}} hidden{{end}}><span>API Key</span>
+  <input name="api_key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="300" aria-describedby="key-note">
+</label>
+{{end}}
+{{if .AccessCode}}
+<label class="row" data-site-key><span>访问码</span><input name="code" autocomplete="off" placeholder="使用本站额度需要" maxlength="64"></label>
+{{end}}
+{{end}}
+
+{{define "ai-key-note"}}
+<p class="form-error" id="key-error" role="alert" hidden></p>
+{{if .UserKey}}
+<p class="group-foot" id="key-note" data-own-key{{if .SiteKey}} hidden{{end}}><span id="key-note-text"></span> <a id="key-link" target="_blank" rel="noopener noreferrer" hidden>获取 API Key</a></p>
+<p class="group-foot key-warn" id="key-insecure" data-own-key hidden>当前页面没有使用 HTTPS，API Key 会以明文经过网络。建议先不要填写，请联系网站管理员开启 HTTPS。</p>
+{{end}}
+{{end}}
